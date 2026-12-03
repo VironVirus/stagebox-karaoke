@@ -1,0 +1,579 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>StageBox Karaoke — HDMI TV Display</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <style>
+      body {
+        background: #040509;
+        overflow: hidden;
+      }
+      body.cursor-idle {
+        cursor: none;
+      }
+      body.cursor-idle .tv-fs-btn {
+        opacity: 0;
+        pointer-events: none;
+      }
+      .tv-root {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .tv-stage {
+        width: 100%;
+        height: 100%;
+        border: none;
+        border-radius: 0;
+      }
+      .tv-fs-btn {
+        position: fixed;
+        bottom: 20px;
+        right: 20px;
+        z-index: 30;
+        opacity: 0.55;
+        transition: opacity 0.25s ease;
+      }
+      .tv-fs-btn:hover {
+        opacity: 1;
+      }
+      .lyric-line.active {
+        font-size: clamp(32px, 4.4vw, 64px);
+      }
+      .lyric-line.next {
+        font-size: clamp(22px, 2.8vw, 38px);
+      }
+      .lyric-line {
+        font-size: clamp(18px, 2.2vw, 30px);
+      }
+      .tv-privacy-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 12px;
+        border-radius: 99px;
+        background: rgba(8, 217, 214, 0.12);
+        border: 1px solid rgba(8, 217, 214, 0.28);
+        color: #46eeeb;
+        font-size: 12px;
+        font-weight: 600;
+        margin-top: 10px;
+      }
+      .tv-join-qr-card {
+        margin-top: 18px;
+        display: inline-flex;
+        align-items: center;
+        gap: 16px;
+        padding: 12px 18px 12px 12px;
+        border-radius: 16px;
+        background: rgba(255, 255, 255, 0.05);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        backdrop-filter: blur(12px);
+        text-align: left;
+      }
+      .tv-join-qr-box {
+        width: 112px;
+        height: 112px;
+        padding: 6px;
+        border-radius: 10px;
+        background: #fff;
+        display: grid;
+        place-items: center;
+        flex-shrink: 0;
+      }
+      .tv-join-qr-box svg {
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+      .tv-join-qr-meta strong {
+        display: block;
+        font-size: 15px;
+        color: #fff;
+      }
+      .tv-join-qr-meta span {
+        display: block;
+        margin-top: 3px;
+        font-size: 12px;
+        color: var(--text-secondary);
+      }
+      .tv-join-qr-meta code {
+        display: inline-block;
+        margin-top: 6px;
+        padding: 3px 8px;
+        border-radius: 6px;
+        background: rgba(8, 217, 214, 0.14);
+        color: #46eeeb;
+        font-size: 11.5px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="tv-root">
+      <div id="tv-stage" class="stage-frame tv-stage">
+        <video id="tv-video" class="stage-video is-hidden" muted playsinline></video>
+
+        <div id="tv-audio-stage" class="audio-stage is-hidden">
+          <canvas id="tv-canvas"></canvas>
+          <div class="audio-stage-content" style="padding: 80px 48px 110px">
+            <div id="tv-hero" class="audio-track-hero">
+              <div id="tv-disc" class="cover-disc"></div>
+              <div class="hero-meta">
+                <h2 id="tv-title">StageBox TV Ready</h2>
+                <p id="tv-artist">Waiting for performance…</p>
+              </div>
+            </div>
+            <div id="tv-lyrics" class="lyrics-stage"></div>
+          </div>
+        </div>
+
+        <div id="tv-video-lyrics" class="video-lyrics-overlay is-hidden"></div>
+
+        <div class="stage-hud">
+          <div id="tv-hud-now" class="hud-pill is-hidden">
+            <span id="tv-hud-format" class="format-pill mp4">MP4</span>
+            <span id="tv-hud-label" class="truncate"></span>
+            <span id="tv-hud-singer" class="singer-badge" style="display: none"></span>
+          </div>
+          <!-- Hidden automatically when Spoiler-Free TV mode is ON (default) -->
+          <div id="tv-hud-next" class="hud-pill is-hidden">
+            <span style="color: var(--accent-cyan); font-weight: 700; font-size: 11px">UP NEXT</span>
+            <span id="tv-next-label" class="truncate"></span>
+          </div>
+        </div>
+
+        <div id="tv-empty" class="stage-empty">
+          <div class="empty-mic-ring">
+            <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="#08d9d6" stroke-width="2">
+              <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+              <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+              <line x1="12" y1="19" x2="12" y2="22" />
+            </svg>
+          </div>
+          <h1 id="tv-empty-title">StageBox HDMI TV Ready</h1>
+          <p id="tv-empty-sub">Drag this window onto your HDMI TV and press <strong>F</strong> for fullscreen. Only the active performance plays here — your queue stays completely private.</p>
+          <div id="tv-empty-privacy" class="tv-privacy-badge">Spoiler-Free Mode Active &bull; Upcoming Songs Hidden</div>
+          <div id="tv-bg-pill" class="tv-privacy-badge" style="display: none; background: rgba(255, 46, 99, 0.14); border-color: rgba(255, 46, 99, 0.34); color: #ff8aa8"></div>
+          <div id="tv-join-qr-card" class="tv-join-qr-card" style="display: none">
+            <div id="tv-join-qr-box" class="tv-join-qr-box"></div>
+            <div class="tv-join-qr-meta">
+              <strong>Scan to Browse Songbook</strong>
+              <span>Point your phone camera here on the same Wi-Fi</span>
+              <code id="tv-join-qr-url"></code>
+            </div>
+          </div>
+        </div>
+
+        <div id="tv-countdown" class="countdown-overlay is-hidden">
+          <div id="tv-cd-label" class="countdown-label">Get Ready</div>
+          <div class="countdown-ring">
+            <svg width="96" height="96" viewBox="0 0 96 96">
+              <circle cx="48" cy="48" r="42" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="6" />
+              <circle id="tv-cd-arc" cx="48" cy="48" r="42" fill="none" stroke="#08d9d6" stroke-width="6" stroke-linecap="round" stroke-dasharray="263.9" stroke-dashoffset="0" />
+            </svg>
+            <span id="tv-cd-num" class="countdown-number">7</span>
+          </div>
+          <h2 id="tv-cd-title" class="countdown-title">Next Performance Starting…</h2>
+          <p id="tv-cd-artist" class="countdown-artist"></p>
+          <div id="tv-cd-singer" class="singer-badge" style="display: none; font-size: 15px; padding: 6px 18px"></div>
+          <div id="tv-cd-bg-pill" class="tv-privacy-badge" style="display: none; background: rgba(255, 46, 99, 0.14); border-color: rgba(255, 46, 99, 0.34); color: #ff8aa8"></div>
+        </div>
+
+        <div id="tv-reactions-layer" class="reactions-layer"></div>
+        <div id="tv-score-card" class="score-card-overlay is-hidden">
+          <div id="tv-score-stars" class="score-card-stars"></div>
+          <div id="tv-score-num" class="score-card-num">95</div>
+          <div id="tv-score-title" class="score-card-title">Stage Legend!</div>
+          <div id="tv-score-sub" class="score-card-sub"></div>
+        </div>
+      </div>
+
+      <button id="btn-tv-fs" class="btn btn-secondary tv-fs-btn">Fullscreen (F)</button>
+    </div>
+
+    <script type="module">
+      import { StageVisualizer } from '/js/visualizer.js';
+      import { escapeHtml } from '/js/utils.js';
+
+      const channel = new BroadcastChannel('stagebox-karaoke');
+      const video = document.getElementById('tv-video');
+      const audioStage = document.getElementById('tv-audio-stage');
+      const emptyEl = document.getElementById('tv-empty');
+      const emptyTitle = document.getElementById('tv-empty-title');
+      const emptyPrivacy = document.getElementById('tv-empty-privacy');
+      const tvBgPill = document.getElementById('tv-bg-pill');
+      const tvJoinQrCard = document.getElementById('tv-join-qr-card');
+      const tvJoinQrBox = document.getElementById('tv-join-qr-box');
+      const tvJoinQrUrl = document.getElementById('tv-join-qr-url');
+      const lyricsEl = document.getElementById('tv-lyrics');
+      const videoLyricsEl = document.getElementById('tv-video-lyrics');
+      const heroEl = document.getElementById('tv-hero');
+      const discEl = document.getElementById('tv-disc');
+      const titleEl = document.getElementById('tv-title');
+      const artistEl = document.getElementById('tv-artist');
+      const hudNow = document.getElementById('tv-hud-now');
+      const hudFmt = document.getElementById('tv-hud-format');
+      const hudLabel = document.getElementById('tv-hud-label');
+      const hudSinger = document.getElementById('tv-hud-singer');
+      const hudNext = document.getElementById('tv-hud-next');
+      const nextLabel = document.getElementById('tv-next-label');
+      const cdOverlay = document.getElementById('tv-countdown');
+      const cdLabel = document.getElementById('tv-cd-label');
+      const cdNum = document.getElementById('tv-cd-num');
+      const cdArc = document.getElementById('tv-cd-arc');
+      const cdTitle = document.getElementById('tv-cd-title');
+      const cdArtist = document.getElementById('tv-cd-artist');
+      const cdSinger = document.getElementById('tv-cd-singer');
+      const cdBgPill = document.getElementById('tv-cd-bg-pill');
+      const reactionsLayer = document.getElementById('tv-reactions-layer');
+      const scoreCardEl = document.getElementById('tv-score-card');
+      const scoreStarsEl = document.getElementById('tv-score-stars');
+      const scoreNumEl = document.getElementById('tv-score-num');
+      const scoreTitleEl = document.getElementById('tv-score-title');
+      const scoreSubEl = document.getElementById('tv-score-sub');
+
+      const visualizer = new StageVisualizer(document.getElementById('tv-canvas'), null);
+      let loadedTrackId = null;
+      let loadedAudioOnlyVideo = false;
+      let lastBroadcastChannelAt = 0;
+
+      // Latest settings synced from server/host
+      let tvSettings = {
+        tvSpoilerFree: true,
+        tvShowNowPlaying: true,
+        tvShowJoinQr: true,
+        tvShowReactions: true,
+        partyTitle: '',
+      };
+      let tvJoinQrReady = false;
+      let latestUpNextFromServer = null;
+
+      function spawnFloatingReaction(rx) {
+        if (!reactionsLayer || !tvSettings.tvShowReactions || !rx?.emoji) return;
+        const node = document.createElement('div');
+        node.className = 'floating-reaction';
+        const leftPct = 10 + Math.random() * 80;
+        node.style.left = `${leftPct}%`;
+        node.style.setProperty('--sway-a', `${Math.round((Math.random() - 0.5) * 44)}px`);
+        node.style.setProperty('--sway-b', `${Math.round((Math.random() - 0.5) * 44)}px`);
+        node.innerHTML =
+          `<span class="floating-reaction-emoji">${escapeHtml(rx.emoji)}</span>` +
+          (rx.sender ? `<span class="floating-reaction-sender">${escapeHtml(rx.sender)}</span>` : '');
+        reactionsLayer.appendChild(node);
+        setTimeout(() => node.remove(), 3200);
+      }
+
+      function syncTvPartyBranding() {
+        if (!emptyTitle) return;
+        emptyTitle.textContent = tvSettings.partyTitle || 'StageBox HDMI TV Ready';
+      }
+
+      function syncTvJoinQrVisibility() {
+        if (!tvJoinQrCard) return;
+        tvJoinQrCard.style.display = tvSettings.tvShowJoinQr && tvJoinQrReady ? 'inline-flex' : 'none';
+      }
+
+      fetch('/api/network')
+        .then((r) => r.json())
+        .then((net) => {
+          const svg = net.viewQrSvg || net.qrSvg;
+          if (svg && tvJoinQrBox) {
+            tvJoinQrBox.innerHTML = svg;
+            if (tvJoinQrUrl) tvJoinQrUrl.textContent = net.viewUrl || net.remoteUrl || '';
+            tvJoinQrReady = true;
+            syncTvJoinQrVisibility();
+          }
+        })
+        .catch(() => {});
+
+      video.addEventListener('loadedmetadata', () => {
+        if (video.videoWidth === 0) {
+          loadedAudioOnlyVideo = true;
+          video.classList.add('is-hidden');
+          audioStage.classList.remove('is-hidden');
+          visualizer.start();
+        } else {
+          loadedAudioOnlyVideo = false;
+        }
+      });
+
+      function renderLyrics(lines, activeIdx, isVideoShowing) {
+        if (!lines || !lines.length) {
+          lyricsEl.innerHTML = '';
+          videoLyricsEl.classList.add('is-hidden');
+          heroEl.classList.remove('compact');
+          return;
+        }
+        if (isVideoShowing) {
+          const line = activeIdx >= 0 ? lines[activeIdx]?.text : '';
+          if (line) {
+            videoLyricsEl.textContent = line;
+            videoLyricsEl.classList.remove('is-hidden');
+          } else {
+            videoLyricsEl.classList.add('is-hidden');
+          }
+          return;
+        }
+        videoLyricsEl.classList.add('is-hidden');
+        heroEl.classList.add('compact');
+        const focusIdx = Math.max(0, activeIdx);
+        const start = Math.max(0, focusIdx - 1);
+        const end = Math.min(lines.length, start + 5);
+        let html = '';
+        for (let i = start; i < end; i++) {
+          let cls = 'lyric-line';
+          if (i < activeIdx) cls += ' past';
+          else if (i === activeIdx) cls += ' active';
+          else if (i === activeIdx + 1) cls += ' next';
+          html += `<div class="${cls}">${escapeHtml(lines[i].text)}</div>`;
+        }
+        lyricsEl.innerHTML = html;
+      }
+
+      function applyPlaybackState(msg) {
+        if (!msg) return;
+        const spoilerFree =
+          typeof msg.tvSpoilerFree === 'boolean' ? msg.tvSpoilerFree : tvSettings.tvSpoilerFree;
+        const showNowPlaying =
+          typeof msg.tvShowNowPlaying === 'boolean'
+            ? msg.tvShowNowPlaying
+            : tvSettings.tvShowNowPlaying;
+        if (typeof msg.tvShowJoinQr === 'boolean') {
+          tvSettings.tvShowJoinQr = msg.tvShowJoinQr;
+          syncTvJoinQrVisibility();
+        }
+        if (typeof msg.partyTitle === 'string') {
+          tvSettings.partyTitle = msg.partyTitle;
+          syncTvPartyBranding();
+        }
+        if (typeof msg.tvShowReactions === 'boolean') {
+          tvSettings.tvShowReactions = msg.tvShowReactions;
+        }
+
+        // End-of-song Mic Score Celebration Card
+        if (msg.scoreCard && scoreCardEl) {
+          scoreStarsEl.textContent = '⭐'.repeat(msg.scoreCard.stars || 4);
+          scoreNumEl.textContent = String(msg.scoreCard.score);
+          scoreTitleEl.textContent = `${msg.scoreCard.emoji || '🎤'} ${msg.scoreCard.title || 'Great Performance!'}`;
+          scoreSubEl.textContent = msg.scoreCard.singer
+            ? `${msg.scoreCard.singer} — ${msg.scoreCard.trackTitle || ''}`
+            : msg.scoreCard.trackTitle || '';
+          scoreCardEl.classList.remove('is-hidden');
+        } else if (scoreCardEl) {
+          scoreCardEl.classList.add('is-hidden');
+        }
+
+        emptyPrivacy.textContent = spoilerFree
+          ? 'Spoiler-Free Mode Active • Upcoming Songs Hidden'
+          : 'Up Next Preview Enabled';
+
+        if (msg.bgMusic && msg.bgMusic.active) {
+          const bgLabel = `♫ Intermission Music: ${msg.bgMusic.trackTitle || 'Lounge Chill'}`;
+          tvBgPill.textContent = bgLabel;
+          tvBgPill.style.display = 'inline-flex';
+          if (cdBgPill) {
+            cdBgPill.textContent = bgLabel;
+            cdBgPill.style.display = 'inline-flex';
+          }
+        } else {
+          tvBgPill.style.display = 'none';
+          if (cdBgPill) cdBgPill.style.display = 'none';
+        }
+
+        // Countdown state (SPOILER-FREE hides next song title/artist!)
+        if (msg.countdown) {
+          cdOverlay.classList.remove('is-hidden');
+          cdNum.textContent = String(msg.countdown.remaining);
+          const pct = msg.countdown.total > 0 ? 1 - msg.countdown.remaining / msg.countdown.total : 0;
+          cdArc.style.strokeDashoffset = String(263.9 * pct);
+
+          if (spoilerFree) {
+            cdLabel.textContent = msg.countdown.singer ? 'Step Up to the Mic!' : 'Get Ready';
+            cdTitle.textContent = msg.countdown.singer
+              ? `Next Singer: ${msg.countdown.singer}`
+              : 'Next Performance Starting…';
+            cdArtist.textContent = 'Song title hidden (Spoiler-Free Mode)';
+            if (msg.countdown.singer) {
+              cdSinger.textContent = `🎤 Grab the mic, ${msg.countdown.singer}!`;
+              cdSinger.style.display = 'inline-flex';
+            } else {
+              cdSinger.style.display = 'none';
+            }
+          } else {
+            cdLabel.textContent = 'Up Next on Stage';
+            cdTitle.textContent = msg.countdown.title || 'Next Song';
+            cdArtist.textContent = msg.countdown.artist || '';
+            if (msg.countdown.singer) {
+              cdSinger.textContent = `🎤 Get ready, ${msg.countdown.singer}!`;
+              cdSinger.style.display = 'inline-flex';
+            } else {
+              cdSinger.style.display = 'none';
+            }
+          }
+        } else {
+          cdOverlay.classList.add('is-hidden');
+        }
+
+        // Up Next HUD Pill: ALWAYS hidden when spoilerFree === true!
+        const upNext = msg.upNext ?? latestUpNextFromServer;
+        if (!spoilerFree && upNext && upNext.title) {
+          hudNext.classList.remove('is-hidden');
+          nextLabel.textContent = upNext.singer
+            ? `${upNext.singer} — ${upNext.title}`
+            : upNext.title;
+        } else {
+          hudNext.classList.add('is-hidden');
+        }
+
+        if (!msg.track) {
+          emptyEl.classList.remove('is-hidden');
+          video.classList.add('is-hidden');
+          audioStage.classList.add('is-hidden');
+          hudNow.classList.add('is-hidden');
+          visualizer.stop();
+          video.pause();
+          return;
+        }
+
+        emptyEl.classList.add('is-hidden');
+        if (showNowPlaying) {
+          hudNow.classList.remove('is-hidden');
+          hudFmt.textContent = msg.track.format || 'MEDIA';
+          hudFmt.className = `format-pill ${msg.track.mediaType === 'video' ? 'mp4' : 'mp3'}`;
+          hudLabel.textContent = `${msg.track.title} — ${msg.track.artist}`;
+          if (msg.singer) {
+            hudSinger.textContent = `🎤 ${msg.singer}`;
+            hudSinger.style.display = 'inline-flex';
+          } else {
+            hudSinger.style.display = 'none';
+          }
+        } else {
+          hudNow.classList.add('is-hidden');
+        }
+
+        const wantVideo = msg.track.mediaType === 'video' && msg.track.streamUrl && !loadedAudioOnlyVideo;
+        if (msg.track.mediaType === 'video' && msg.track.streamUrl) {
+          if (loadedTrackId !== msg.track.id) {
+            loadedTrackId = msg.track.id;
+            loadedAudioOnlyVideo = false;
+            video.src = msg.track.streamUrl;
+          }
+          video.playbackRate = msg.playbackRate || 1;
+          if (Math.abs(video.currentTime - (msg.currentTime || 0)) > 0.45) {
+            video.currentTime = msg.currentTime || 0;
+          }
+          if (msg.playing && video.paused) {
+            video.play().catch(() => {});
+          } else if (!msg.playing && !video.paused) {
+            video.pause();
+          }
+
+          if (!loadedAudioOnlyVideo) {
+            audioStage.classList.add('is-hidden');
+            video.classList.remove('is-hidden');
+            visualizer.stop();
+          }
+        } else {
+          loadedTrackId = msg.track.id;
+          loadedAudioOnlyVideo = false;
+          video.pause();
+          video.classList.add('is-hidden');
+          audioStage.classList.remove('is-hidden');
+          visualizer.start();
+        }
+
+        // Keep audio stage hero updated (for MP3 or audio-only MP4)
+        titleEl.textContent = msg.track.title;
+        artistEl.textContent = msg.track.artist || '';
+        discEl.classList.toggle('spinning', Boolean(msg.playing));
+        if (msg.track.coverUrl) {
+          discEl.innerHTML = `<img src="${escapeHtml(msg.track.coverUrl)}" alt="" />`;
+        } else {
+          discEl.innerHTML = `<svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.45)" stroke-width="1.8"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>`;
+        }
+
+        renderLyrics(msg.lyricLines, msg.activeLyricIndex, wantVideo && !loadedAudioOnlyVideo);
+      }
+
+      // 1. Primary low-latency sync on same Mac via BroadcastChannel
+      channel.onmessage = (ev) => {
+        const msg = ev.data;
+        if (!msg || msg.type !== 'state') return;
+        lastBroadcastChannelAt = Date.now();
+        applyPlaybackState(msg);
+      };
+      channel.postMessage({ type: 'tv-ready' });
+
+      // 2. SSE connection registers TV presence on host & enables Wi-Fi Smart TV / second-device display
+      const es = new EventSource('/api/events?role=tv');
+      es.addEventListener('state', (ev) => {
+        try {
+          const data = JSON.parse(ev.data);
+          if (data.settings) {
+            tvSettings.tvSpoilerFree = data.settings.tvSpoilerFree !== false;
+            tvSettings.tvShowNowPlaying = data.settings.tvShowNowPlaying !== false;
+            tvSettings.tvShowJoinQr = data.settings.tvShowJoinQr !== false;
+            tvSettings.tvShowReactions = data.settings.tvShowReactions !== false;
+            tvSettings.partyTitle = data.settings.partyTitle || '';
+            syncTvJoinQrVisibility();
+            syncTvPartyBranding();
+          }
+          const firstQ = data.queue?.[0];
+          const nextTrack = firstQ ? (data.tracks || []).find((t) => t.id === firstQ.trackId) : null;
+          latestUpNextFromServer = nextTrack
+            ? { title: nextTrack.title, singer: firstQ.singer || '' }
+            : null;
+          // Re-apply privacy visibility immediately
+          if (tvSettings.tvSpoilerFree) hudNext.classList.add('is-hidden');
+        } catch {
+          // ignore
+        }
+      });
+
+      es.addEventListener('playback', (ev) => {
+        // If same-machine BroadcastChannel is actively delivering faster updates, prefer it
+        if (Date.now() - lastBroadcastChannelAt < 2500) return;
+        try {
+          applyPlaybackState(JSON.parse(ev.data));
+        } catch {
+          // ignore
+        }
+      });
+
+      es.addEventListener('reaction', (ev) => {
+        try {
+          spawnFloatingReaction(JSON.parse(ev.data));
+        } catch {
+          // ignore
+        }
+      });
+
+      // Start with cursor & fullscreen button hidden immediately on TV; auto-hide 1.5s after mouse move
+      let idleTimer = null;
+      document.body.classList.add('cursor-idle');
+      const wakeCursor = () => {
+        document.body.classList.remove('cursor-idle');
+        clearTimeout(idleTimer);
+        idleTimer = setTimeout(() => document.body.classList.add('cursor-idle'), 1500);
+      };
+      window.addEventListener('mousemove', wakeCursor);
+
+      const toggleFs = () => {
+        if (!document.fullscreenElement) {
+          document.documentElement.requestFullscreen?.().catch(() => {});
+        } else {
+          document.exitFullscreen?.().catch(() => {});
+        }
+      };
+
+      document.getElementById('btn-tv-fs').addEventListener('click', toggleFs);
+      window.addEventListener('keydown', (e) => {
+        if (e.key.toLowerCase() === 'f') toggleFs();
+      });
+    </script>
+  </body>
+</html>

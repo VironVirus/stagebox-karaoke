@@ -1,0 +1,530 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>StageBox Remote — Karaoke Controller &amp; Playlists</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <style>
+      body {
+        overflow: hidden;
+      }
+      .remote-shell {
+        display: flex;
+        flex-direction: column;
+        height: 100dvh;
+        max-width: 780px;
+        margin: 0 auto;
+        background: rgba(11, 13, 21, 0.92);
+        border-left: 1px solid var(--border);
+        border-right: 1px solid var(--border);
+      }
+      .remote-header {
+        padding: 12px 16px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        border-bottom: 1px solid var(--border);
+        background: rgba(12, 14, 23, 0.92);
+        flex-shrink: 0;
+      }
+      .remote-header .brand-title span {
+        display: flex;
+      }
+      .remote-now-bar {
+        padding: 10px 16px 12px;
+        background: linear-gradient(135deg, rgba(255, 46, 99, 0.14), rgba(8, 217, 214, 0.08));
+        border-bottom: 1px solid var(--border);
+        flex-shrink: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .remote-now-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      .remote-progress-track {
+        height: 4px;
+        border-radius: 99px;
+        background: rgba(255, 255, 255, 0.12);
+        overflow: hidden;
+      }
+      .remote-progress-fill {
+        height: 100%;
+        width: 0%;
+        background: linear-gradient(90deg, var(--accent-pink), var(--accent-cyan));
+        transition: width 0.35s linear;
+      }
+      .remote-content {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      .remote-pane {
+        display: none;
+        flex: 1;
+        min-height: 0;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      .remote-pane.active {
+        display: flex;
+      }
+      .remote-nav {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        border-top: 1px solid var(--border);
+        background: rgba(12, 14, 23, 0.96);
+        padding: 6px 8px calc(8px + env(safe-area-inset-bottom));
+        gap: 4px;
+        flex-shrink: 0;
+        user-select: none;
+      }
+      .remote-nav.view-mode {
+        grid-template-columns: repeat(3, 1fr);
+      }
+      .rnav-btn {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        padding: 7px 4px;
+        border-radius: 10px;
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--text-secondary);
+      }
+      .rnav-btn.active {
+        background: rgba(255, 255, 255, 0.09);
+        color: #fff;
+      }
+      .rnav-badge {
+        font-size: 10px;
+        padding: 0 5px;
+        border-radius: 99px;
+        background: rgba(255, 255, 255, 0.12);
+        margin-left: 3px;
+      }
+      .rnav-btn.active .rnav-badge {
+        background: var(--accent-pink);
+        color: #fff;
+      }
+      .controls-scroll {
+        flex: 1;
+        overflow-y: auto;
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      .ctrl-card {
+        background: rgba(255, 255, 255, 0.035);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 14px 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .ctrl-card h4 {
+        margin: 0;
+        font-size: 12px;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--text-muted);
+      }
+      .ctrl-big-transport {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 18px;
+        padding: 6px 0;
+      }
+      .ctrl-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .live-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 10px;
+        border-radius: 99px;
+        font-size: 11px;
+        font-weight: 700;
+        background: rgba(34, 197, 94, 0.14);
+        border: 1px solid rgba(34, 197, 94, 0.32);
+        color: #86efac;
+      }
+      .live-pill.offline {
+        background: rgba(255, 46, 99, 0.15);
+        border-color: rgba(255, 46, 99, 0.35);
+        color: #ff8aa8;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="remote-shell">
+      <header class="remote-header">
+        <div class="brand" style="gap: 9px">
+          <div class="brand-icon" style="width: 32px; height: 32px; border-radius: 9px">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2">
+              <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+              <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+              <line x1="12" y1="19" x2="12" y2="22" />
+            </svg>
+          </div>
+          <div class="brand-title">
+            <strong style="font-size: 15px">StageBox Remote</strong>
+            <span id="remote-mode-label" style="font-size: 11px">Controller &bull; Synced to Host</span>
+          </div>
+        </div>
+        <div style="display: flex; align-items: center; gap: 6px">
+          <button id="btn-unlock-pin" class="btn btn-secondary btn-sm" style="display: none">Unlock PIN</button>
+          <span id="conn-pill" class="live-pill"><i class="status-dot"></i>Live</span>
+        </div>
+      </header>
+
+      <!-- Sticky Now Playing Bar -->
+      <div class="remote-now-bar">
+        <div class="remote-now-row">
+          <div class="item-meta">
+            <div style="display: flex; align-items: center; gap: 6px">
+              <span id="r-now-fmt" class="format-pill mp4" style="display: none">MP4</span>
+              <span id="r-now-title" class="item-title">Nothing playing on TV</span>
+            </div>
+            <div id="r-now-sub" class="item-sub">Add songs to the queue below to start the show</div>
+          </div>
+          <div id="r-mini-transport" style="display: flex; align-items: center; gap: 6px; flex-shrink: 0">
+            <button id="r-btn-play" class="play-btn" style="width: 38px; height: 38px" title="Play / Pause">
+              <svg id="r-ico-play" width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg>
+              <svg id="r-ico-pause" width="17" height="17" viewBox="0 0 24 24" fill="currentColor" style="display:none"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+            </button>
+            <button id="r-btn-next" class="btn btn-secondary btn-icon" title="Next song">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="remote-progress-track">
+          <div id="r-progress-fill" class="remote-progress-fill"></div>
+        </div>
+      </div>
+
+      <!-- Phase 5: Live Crowd Reactions Bar (Floats across the HDMI TV!) -->
+      <div id="r-reactions-bar" class="remote-reactions-bar" aria-label="Send live reaction to TV">
+        <button class="rx-btn" type="button" data-rx="👏" title="Applause">👏</button>
+        <button class="rx-btn" type="button" data-rx="🔥" title="Fire">🔥</button>
+        <button class="rx-btn" type="button" data-rx="❤️" title="Love">❤️</button>
+        <button class="rx-btn" type="button" data-rx="🎤" title="Mic Drop">🎤</button>
+        <button class="rx-btn" type="button" data-rx="🎉" title="Party">🎉</button>
+        <button class="rx-btn" type="button" data-rx="⭐" title="Star">⭐</button>
+      </div>
+
+      <!-- Main Remote Tabs Content -->
+      <main class="remote-content">
+        <!-- TAB 1: QUEUE -->
+        <section id="rp-queue" class="remote-pane active">
+          <div id="r-queue-toolbar" class="pane-toolbar">
+            <div class="toolbar-row">
+              <div class="singer-input-wrap">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--accent-gold)" stroke-width="2">
+                  <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                  <circle cx="12" cy="7" r="4" />
+                </svg>
+                <input id="r-singer-input" type="text" placeholder="Singer name for queued songs (optional)" maxlength="40" />
+              </div>
+            </div>
+            <div class="toolbar-row">
+              <span id="r-queue-meta" style="font-size: 12px; color: var(--text-secondary)">0 queued</span>
+              <div style="display: flex; gap: 4px; flex-wrap: wrap">
+                <button id="r-fair-play" class="btn btn-secondary btn-sm" title="Auto-interleave singers">Fair Play</button>
+                <button id="r-rotate" class="btn btn-ghost btn-sm" title="Rotate singers now">Rotate</button>
+                <button id="r-save-queue-pl" class="btn btn-secondary btn-sm">Save</button>
+                <button id="r-shuffle" class="btn btn-ghost btn-sm">Shuffle</button>
+                <button id="r-clear-queue" class="btn btn-ghost btn-sm">Clear</button>
+              </div>
+            </div>
+          </div>
+          <div id="r-requests-box" class="requests-box is-hidden" style="margin: 8px 12px 2px">
+            <div class="requests-head">
+              <span id="r-requests-title">Guest Song Requests (0)</span>
+            </div>
+            <div id="r-requests-list" class="requests-list"></div>
+          </div>
+          <div id="r-queue-list" class="item-list"></div>
+        </section>
+
+        <!-- TAB 2: PLAYLISTS -->
+        <section id="rp-playlists" class="remote-pane">
+          <div id="r-pl-overview" class="playlists-view">
+            <div id="r-pl-create-bar" class="pane-toolbar">
+              <div class="toolbar-row">
+                <div class="singer-input-wrap">
+                  <input id="r-new-pl-name" type="text" placeholder="Create new playlist…" maxlength="60" />
+                </div>
+                <button id="r-btn-create-pl" class="btn btn-primary btn-sm">+ Create</button>
+              </div>
+            </div>
+            <div id="r-pl-list" class="item-list"></div>
+          </div>
+
+          <div id="r-pl-detail" class="playlists-view is-hidden">
+            <div class="pane-toolbar">
+              <div class="toolbar-row">
+                <button id="r-pl-back" class="btn btn-ghost btn-sm">&larr; All Playlists</button>
+                <div id="r-pl-edit-actions" style="display: flex; gap: 5px">
+                  <button id="r-pl-rename" class="btn btn-ghost btn-sm">Rename</button>
+                  <button id="r-pl-delete" class="btn btn-ghost btn-sm" style="color: #ff7a9c">Delete</button>
+                </div>
+              </div>
+              <div class="toolbar-row">
+                <strong id="r-pl-title" style="font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap"></strong>
+                <div id="r-pl-load-actions" style="display: flex; gap: 6px; flex-shrink: 0">
+                  <button id="r-pl-append" class="btn btn-cyan btn-sm">+ Add to Queue</button>
+                  <button id="r-pl-replace" class="btn btn-primary btn-sm">Play List</button>
+                </div>
+              </div>
+              <div id="r-pl-add-row" class="toolbar-row">
+                <select id="r-pl-add-select" class="select-pill" style="flex: 1; height: 34px">
+                  <option value="">+ Add song from Library…</option>
+                </select>
+                <button id="r-pl-add-btn" class="btn btn-secondary btn-sm">Add</button>
+              </div>
+            </div>
+            <div id="r-pl-items" class="item-list"></div>
+          </div>
+        </section>
+
+        <!-- TAB 3: LIBRARY -->
+        <section id="rp-library" class="remote-pane">
+          <div class="pane-toolbar">
+            <!-- Guest Request Name Bar (shown in View-Only Songbook when requests enabled) -->
+            <div id="r-guest-req-bar" style="display: none; gap: 6px; align-items: center; padding: 8px 10px; border-radius: 11px; background: rgba(8, 217, 214, 0.08); border: 1px solid rgba(8, 217, 214, 0.28)">
+              <span style="font-size: 12px; font-weight: 700; color: #46eeeb; white-space: nowrap">🎤 Request as:</span>
+              <input id="r-guest-name" type="text" maxlength="40" placeholder="Your name (optional)" style="flex:1;min-width:0;height:30px;padding:0 9px;border-radius:8px;background:rgba(0,0,0,0.35);border:1px solid var(--border);font-size:12.5px;outline:none" />
+            </div>
+
+            <!-- Send YouTube Link from Phone straight to Host Desktop Folder -->
+            <div id="r-yt-box" style="display:flex;flex-direction:column;gap:6px;padding:8px 10px;border-radius:11px;background:rgba(255,46,99,0.08);border:1px solid rgba(255,46,99,0.26)">
+              <div style="font-size:11.5px;font-weight:700;color:#ff8aa8;display:flex;justify-content:space-between;align-items:center">
+                <span>+ Download YouTube Link to Host Folder</span>
+              </div>
+              <div style="display:flex;gap:6px">
+                <input id="r-yt-url" type="url" placeholder="Paste YouTube link…" style="flex:1;min-width:0;height:32px;padding:0 9px;border-radius:8px;background:rgba(0,0,0,0.35);border:1px solid var(--border);font-size:12.5px;outline:none" />
+                <select id="r-yt-fmt" class="select-pill" style="height:32px">
+                  <option value="mp4">MP4</option>
+                  <option value="mp3">MP3</option>
+                </select>
+                <button id="r-yt-go" class="btn btn-primary btn-sm" style="height:32px">Add</button>
+              </div>
+              <div id="r-yt-jobs" style="display:flex;flex-direction:column;gap:4px"></div>
+            </div>
+
+            <div class="search-box">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2">
+                <circle cx="11" cy="11" r="8" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+              </svg>
+              <input id="r-lib-search" type="text" placeholder="Search MP4 & MP3 songs or artists…" />
+            </div>
+            <div class="chip-group">
+              <button class="filter-chip active" data-rfilter="all">All</button>
+              <button class="filter-chip" data-rfilter="video">MP4 Video</button>
+              <button class="filter-chip" data-rfilter="audio">MP3 Audio</button>
+            </div>
+          </div>
+          <div id="r-lib-list" class="item-list"></div>
+        </section>
+
+        <!-- TAB 4: CONTROLS -->
+        <section id="rp-controls" class="remote-pane">
+          <div class="controls-scroll">
+            <div class="ctrl-card">
+              <h4>Stage Playback</h4>
+              <div class="seek-row">
+                <span id="r-time-cur" class="time-label">0:00</span>
+                <input id="r-seek" class="seek-slider" type="range" min="0" max="1000" value="0" />
+                <span id="r-time-dur" class="time-label end">0:00</span>
+              </div>
+              <div class="ctrl-big-transport">
+                <button id="r-ctrl-restart" class="btn btn-secondary btn-icon" style="width:44px;height:44px" title="Restart">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+                </button>
+                <button id="r-ctrl-play" class="play-btn" style="width:56px;height:56px" title="Play / Pause">
+                  <svg id="r-c-play" width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg>
+                  <svg id="r-c-pause" width="24" height="24" viewBox="0 0 24 24" fill="currentColor" style="display:none"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+                </button>
+                <button id="r-ctrl-next" class="btn btn-secondary btn-icon" style="width:44px;height:44px" title="Next">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="ctrl-card">
+              <h4>Sound &amp; Karaoke FX</h4>
+              <div class="ctrl-row">
+                <span class="fx-label">Volume</span>
+                <input id="r-vol" type="range" min="0" max="100" value="90" style="flex:1" />
+                <button id="r-mute" class="btn btn-secondary btn-sm">Mute</button>
+              </div>
+              <div class="ctrl-row">
+                <span class="fx-label">Vocal Cut</span>
+                <input id="r-vocal" type="range" min="0" max="100" value="0" style="flex:1" />
+                <span id="r-vocal-val" class="fx-value">0%</span>
+              </div>
+              <div class="ctrl-row">
+                <span class="fx-label">Key Shift</span>
+                <div class="fx-stepper">
+                  <button id="r-key-down" class="step-btn" style="width:34px;height:34px">-</button>
+                  <span id="r-key-val" class="fx-value" style="min-width:44px">0</span>
+                  <button id="r-key-up" class="step-btn" style="width:34px;height:34px">+</button>
+                </div>
+              </div>
+              <div class="ctrl-row">
+                <span class="fx-label">Tempo</span>
+                <div class="fx-stepper">
+                  <button id="r-tempo-down" class="step-btn" style="width:34px;height:34px">-</button>
+                  <span id="r-tempo-val" class="fx-value" style="min-width:52px">1.00x</span>
+                  <button id="r-tempo-up" class="step-btn" style="width:34px;height:34px">+</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="ctrl-card">
+              <h4>Background / Intermission Music</h4>
+              <label class="toggle-row">
+                <div>
+                  <strong>Auto Intermission Music</strong>
+                  <span id="r-bg-status">Plays 7s between queued songs</span>
+                </div>
+                <input id="r-bg-enabled" type="checkbox" />
+              </label>
+              <label class="toggle-row">
+                <div>
+                  <strong>Only Play Between Queued Songs</strong>
+                  <span>Stops when idle/finished (no endless loop)</span>
+                </div>
+                <input id="r-bg-only-between" type="checkbox" checked />
+              </label>
+              <div class="ctrl-row">
+                <span class="fx-label">Break</span>
+                <select id="r-bg-break" class="select-pill" style="flex:1; height: 32px">
+                  <option value="3">3 seconds</option>
+                  <option value="5">5 seconds</option>
+                  <option value="7" selected>7 seconds</option>
+                  <option value="10">10 seconds</option>
+                  <option value="15">15 seconds</option>
+                </select>
+                <select id="r-bg-order" class="select-pill" style="flex:1; height: 32px">
+                  <option value="sequential">In Line</option>
+                  <option value="shuffle">Shuffle</option>
+                </select>
+              </div>
+              <div class="ctrl-row">
+                <span class="fx-label">Source</span>
+                <select id="r-bg-source" class="select-pill" style="flex:1; height: 32px">
+                  <option value="custom">My BG Songs (MP3 / MP4)</option>
+                  <option value="lounge">Built-in KTV Lounge Chill</option>
+                  <option value="library">All Library Songs (MP3 &amp; MP4)</option>
+                </select>
+              </div>
+              <div class="ctrl-row">
+                <select id="r-bg-add-select" class="select-pill" style="flex:1; height: 32px">
+                  <option value="">+ Add MP3 / MP4 to BG List…</option>
+                </select>
+                <button id="r-bg-add-btn" class="btn btn-cyan btn-sm">+ Add</button>
+              </div>
+              <div id="r-bg-tracks-list" style="display:flex;flex-direction:column;gap:4px"></div>
+              <div class="ctrl-row">
+                <span class="fx-label">BG Vol</span>
+                <input id="r-bg-vol" type="range" min="5" max="80" value="25" style="flex:1" />
+                <span id="r-bg-vol-val" class="fx-value">25%</span>
+                <button id="r-bg-stop" class="btn btn-danger btn-sm" style="display: none">&#9632; Stop</button>
+                <button id="r-bg-skip" class="btn btn-secondary btn-sm">Skip</button>
+              </div>
+            </div>
+
+            <div class="ctrl-card">
+              <h4>HDMI TV Privacy</h4>
+              <label class="toggle-row">
+                <div>
+                  <strong>Hide Upcoming Songs on TV</strong>
+                  <span>Keep the next songs secret from guests watching the TV</span>
+                </div>
+                <input id="r-tv-spoiler" type="checkbox" checked />
+              </label>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <!-- Bottom Navigation -->
+      <nav id="remote-nav" class="remote-nav">
+        <button class="rnav-btn active" data-rtab="queue">
+          <span>Queue <span id="r-badge-queue" class="rnav-badge">0</span></span>
+        </button>
+        <button class="rnav-btn" data-rtab="playlists">
+          <span>Playlists <span id="r-badge-pl" class="rnav-badge">0</span></span>
+        </button>
+        <button class="rnav-btn" data-rtab="library">
+          <span>Library <span id="r-badge-lib" class="rnav-badge">0</span></span>
+        </button>
+        <button id="rnav-controls" class="rnav-btn" data-rtab="controls">
+          <span>Controls</span>
+        </button>
+      </nav>
+    </div>
+
+    <!-- PIN Prompt Modal -->
+    <div id="modal-pin" class="modal-backdrop">
+      <div class="modal-card" style="width: min(360px, 92vw)">
+        <div class="modal-header">
+          <h3>Enter Host Control PIN</h3>
+          <button class="btn btn-ghost btn-icon" id="btn-pin-close">&times;</button>
+        </div>
+        <div class="modal-body">
+          <p style="margin: 0; font-size: 13px; color: var(--text-secondary)">
+            The host set a PIN to protect queue editing and playback controls. Enter it below to unlock full remote control.
+          </p>
+          <input id="pin-prompt-input" type="password" inputmode="numeric" placeholder="Enter PIN" style="height: 40px; padding: 0 12px; border-radius: 10px; background: rgba(0,0,0,0.35); border: 1px solid var(--border); font-size: 16px; text-align: center; letter-spacing: 0.2em" />
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-ghost" id="btn-pin-cancel">Stay View-Only</button>
+          <button class="btn btn-primary" id="btn-pin-submit">Unlock</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Add to Playlist Picker Modal -->
+    <div id="r-modal-add-pl" class="modal-backdrop">
+      <div class="modal-card" style="width: min(400px, 92vw)">
+        <div class="modal-header">
+          <h3 id="r-add-pl-title">Add to Playlist</h3>
+          <button class="btn btn-ghost btn-icon" id="r-add-pl-close">&times;</button>
+        </div>
+        <div class="modal-body">
+          <div id="r-add-pl-choices" class="folder-list" style="max-height: 220px"></div>
+          <div class="toolbar-row">
+            <div class="singer-input-wrap">
+              <input id="r-add-pl-new" type="text" placeholder="Or create new playlist…" maxlength="60" />
+            </div>
+            <button id="r-add-pl-create" class="btn btn-primary btn-sm">Create</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="toast-stack" class="toast-stack"></div>
+
+    <script type="module" src="/js/remote.js"></script>
+  </body>
+</html>

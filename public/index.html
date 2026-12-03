@@ -1,0 +1,1203 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>StageBox Karaoke — Local MP4 &amp; MP3 Queue Player</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <!-- Top Header -->
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+              <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+              <line x1="12" y1="19" x2="12" y2="22" />
+            </svg>
+          </div>
+          <div class="brand-title">
+            <strong>StageBox Karaoke</strong>
+            <span><i class="offline-dot"></i>100% Local &bull; Private Host Console &bull; MP4 &amp; MP3</span>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <button id="btn-youtube" class="btn btn-yt" title="Download a YouTube karaoke video or audio directly into your Desktop StageBox Karaoke folder">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31.3 31.3 0 0 0 0 12a31.3 31.3 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31.3 31.3 0 0 0 24 12a31.3 31.3 0 0 0-.5-5.8ZM9.6 15.6V8.4l6.3 3.6-6.3 3.6Z" />
+            </svg>
+            YouTube
+            <span id="badge-downloads" class="mini-pill" style="display: none">0</span>
+          </button>
+
+          <button id="btn-import-files" class="btn btn-primary" title="Import local MP4, MP3, or lyric files">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="17 8 12 3 7 8" />
+              <line x1="12" y1="3" x2="12" y2="15" />
+            </svg>
+            Import MP4 / MP3
+          </button>
+
+          <button id="btn-link-folder" class="btn btn-secondary" title="Link a local folder on your computer for persistent streaming">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+              <line x1="12" y1="11" x2="12" y2="17" />
+              <line x1="9" y1="14" x2="15" y2="14" />
+            </svg>
+            Link Folder
+          </button>
+
+          <button id="btn-tv-mode" class="btn btn-cyan" title="Open spoiler-free HDMI TV stage window for guests">
+            <span id="tv-live-dot" class="status-dot" style="display: none"></span>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2" y="3" width="20" height="14" rx="2" ry="2" />
+              <line x1="8" y1="21" x2="16" y2="21" />
+              <line x1="12" y1="17" x2="12" y2="21" />
+            </svg>
+            HDMI TV
+          </button>
+
+          <button id="btn-devices" class="btn btn-violet" title="Control from phone/tablet over Wi-Fi and configure HDMI TV privacy">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="5" y="2" width="14" height="20" rx="2" ry="2" />
+              <line x1="12" y1="18" x2="12.01" y2="18" />
+            </svg>
+            Remote
+            <span id="badge-remotes" class="mini-pill" style="display: none">0</span>
+          </button>
+
+          <button id="btn-settings" class="btn btn-secondary btn-icon" title="Unified Settings &amp; Backup">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+            </svg>
+          </button>
+
+          <button id="btn-shortcuts" class="btn btn-ghost btn-icon" title="Keyboard shortcuts">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10" />
+              <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+              <line x1="12" y1="17" x2="12.01" y2="17" />
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- Main Split Workspace -->
+      <main class="workspace">
+        <!-- Left: Stage & Control Deck -->
+        <section class="stage-column">
+          <div id="stage-frame" class="stage-frame">
+            <!-- Unified HTML5 Video/Audio Player -->
+            <video id="media-player" class="stage-video is-hidden" playsinline crossorigin="anonymous"></video>
+
+            <!-- MP3 Audio Stage + Visualizer + Synced Lyrics -->
+            <div id="audio-stage" class="audio-stage is-hidden">
+              <canvas id="stage-visualizer"></canvas>
+              <div class="audio-stage-content">
+                <div id="audio-track-hero" class="audio-track-hero">
+                  <div id="cover-disc" class="cover-disc">
+                    <svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.45)" stroke-width="1.8">
+                      <path d="M9 18V5l12-2v13" />
+                      <circle cx="6" cy="18" r="3" />
+                      <circle cx="18" cy="16" r="3" />
+                    </svg>
+                  </div>
+                  <div class="hero-meta">
+                    <h2 id="stage-title">Ready to Sing</h2>
+                    <p id="stage-artist">Pick a track from your library</p>
+                  </div>
+                </div>
+
+                <div id="lyrics-stage" class="lyrics-stage"></div>
+
+                <button id="btn-stage-add-lyrics" class="no-lyrics-hint" style="display: none">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M12 20h9" />
+                    <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+                  </svg>
+                  Add or sync lyrics (.lrc / plain text) for this MP3
+                </button>
+              </div>
+            </div>
+
+            <!-- Optional Subtitle Overlay on MP4 -->
+            <div id="video-lyrics-overlay" class="video-lyrics-overlay is-hidden"></div>
+
+            <!-- Stage Top HUD (Host Preview) -->
+            <div class="stage-hud">
+              <div id="hud-now" class="hud-pill is-hidden">
+                <span id="hud-format" class="format-pill mp4">MP4</span>
+                <span id="hud-track-label" class="truncate"></span>
+                <span id="hud-singer" class="singer-badge" style="display: none"></span>
+              </div>
+
+              <div id="hud-upnext" class="hud-pill is-hidden">
+                <span style="color: var(--accent-cyan); font-weight: 700; font-size: 11px; letter-spacing: 0.05em">HOST NEXT</span>
+                <span id="hud-next-label" class="truncate"></span>
+              </div>
+            </div>
+
+            <!-- Home Screen Dashboard (Desktop Karaoke Folder + YouTube Quick Download) -->
+            <div id="stage-empty" class="stage-empty">
+              <div class="home-header">
+                <div>
+                  <h1>StageBox Home Screen</h1>
+                  <div style="font-size: 12.5px; color: var(--text-secondary); margin-top: 2px">
+                    Songs in your Desktop folder appear here automatically &amp; sync to all connected devices.
+                  </div>
+                </div>
+                <div class="home-folder-pill" title="Drop MP4/MP3 files into this folder on your Desktop and they appear here automatically">
+                  <span>📁 <strong id="home-folder-name">Desktop / StageBox Karaoke</strong></span>
+                  <button id="btn-home-open-folder" class="btn btn-secondary btn-sm" style="height: 24px; padding: 0 9px; font-size: 11px">Open Folder</button>
+                </div>
+              </div>
+
+              <!-- Quick YouTube Link Downloader right on the Home Screen -->
+              <div class="yt-quick-bar">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="#ff4b7b" style="flex-shrink: 0">
+                  <path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31.3 31.3 0 0 0 0 12a31.3 31.3 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31.3 31.3 0 0 0 24 12a31.3 31.3 0 0 0-.5-5.8ZM9.6 15.6V8.4l6.3 3.6-6.3 3.6Z" />
+                </svg>
+                <input id="home-yt-url" type="text" placeholder="Search YouTube karaoke or paste a YouTube link…" />
+                <select id="home-yt-format" class="select-pill" style="height: 30px">
+                  <option value="mp4">MP4 Video</option>
+                  <option value="mp3">MP3 Audio</option>
+                </select>
+                <label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;color:var(--text-secondary);white-space:nowrap;cursor:pointer">
+                  <input id="home-yt-autoqueue" type="checkbox" checked style="accent-color: var(--accent-cyan)" />
+                  Queue
+                </label>
+                <button id="btn-home-yt-download" class="btn btn-primary btn-sm">Download</button>
+              </div>
+
+              <div id="home-downloads-strip" class="home-downloads-strip"></div>
+
+              <div class="home-shelf-wrap">
+                <div class="home-shelf-head">
+                  <span id="home-shelf-title">Desktop Karaoke Folder &bull; 0 Songs</span>
+                  <div style="display: flex; gap: 6px">
+                    <button id="btn-empty-import" class="btn btn-secondary btn-sm">Import Files</button>
+                    <button id="btn-empty-folder" class="btn btn-secondary btn-sm">Link Folder</button>
+                    <button id="btn-empty-tv" class="btn btn-cyan btn-sm">HDMI TV</button>
+                  </div>
+                </div>
+                <div class="home-filter-bar">
+                  <div class="search-box">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2">
+                      <circle cx="11" cy="11" r="8" />
+                      <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                    </svg>
+                    <input id="home-search" type="text" placeholder="Search Home Screen songs or artists…" />
+                  </div>
+                  <select id="home-sort" class="select-pill" style="height: 32px" title="Sort Home Screen songs">
+                    <option value="recent">Recently Added</option>
+                    <option value="az">A &ndash; Z</option>
+                    <option value="most-sung">Most Sung</option>
+                  </select>
+                  <button id="btn-home-show-all" class="btn btn-secondary btn-sm" style="display: none">Show All</button>
+                </div>
+                <div id="home-song-shelf"></div>
+              </div>
+            </div>
+
+            <!-- Queue Intermission Countdown Overlay (Host Preview) -->
+            <div id="countdown-overlay" class="countdown-overlay is-hidden">
+              <div class="countdown-label">Up Next in Queue (Hidden on TV)</div>
+              <div class="countdown-ring">
+                <svg width="96" height="96" viewBox="0 0 96 96">
+                  <circle cx="48" cy="48" r="42" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="6" />
+                  <circle id="countdown-arc" cx="48" cy="48" r="42" fill="none" stroke="#08d9d6" stroke-width="6" stroke-linecap="round" stroke-dasharray="263.9" stroke-dashoffset="0" />
+                </svg>
+                <span id="countdown-number" class="countdown-number">5</span>
+              </div>
+              <h2 id="countdown-title" class="countdown-title">Next Song</h2>
+              <p id="countdown-artist" class="countdown-artist"></p>
+              <div id="countdown-singer" class="singer-badge" style="display: none; font-size: 13px; padding: 4px 14px"></div>
+              <div class="countdown-actions">
+                <button id="btn-countdown-now" class="btn btn-primary">Sing Now</button>
+                <button id="btn-countdown-pause" class="btn btn-secondary">Pause</button>
+                <button id="btn-countdown-skip" class="btn btn-ghost">Skip</button>
+              </div>
+            </div>
+
+            <!-- Phase 5: Live Crowd Reactions & Fun Mic Score Card -->
+            <div id="stage-reactions-layer" class="reactions-layer"></div>
+            <div id="stage-score-card" class="score-card-overlay is-hidden">
+              <div id="stage-score-stars" class="score-card-stars"></div>
+              <div id="stage-score-num" class="score-card-num">95</div>
+              <div id="stage-score-title" class="score-card-title">Stage Legend!</div>
+              <div id="stage-score-sub" class="score-card-sub"></div>
+            </div>
+          </div>
+
+          <!-- Stage Control Deck -->
+          <div class="control-deck">
+            <div class="seek-row">
+              <span id="time-current" class="time-label">0:00</span>
+              <input id="seek-slider" class="seek-slider" type="range" min="0" max="1000" value="0" aria-label="Seek position" />
+              <span id="time-duration" class="time-label end">0:00</span>
+            </div>
+
+            <div class="deck-main-row">
+              <div class="now-mini">
+                <span id="mini-format" class="format-pill mp4" style="display: none">MP4</span>
+                <div class="now-mini-text">
+                  <div id="mini-title" class="now-mini-title">No track playing</div>
+                  <div id="mini-artist" class="now-mini-sub">Import songs and add them to your queue</div>
+                </div>
+              </div>
+
+              <div class="transport-group">
+                <button id="btn-restart" class="btn btn-ghost btn-icon" title="Restart song (R)">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                    <path d="M3 3v5h5" />
+                  </svg>
+                </button>
+                <button id="btn-play" class="play-btn" title="Play / Pause (Space)" aria-label="Play or Pause">
+                  <svg id="icon-play" width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                    <polygon points="6 3 20 12 6 21 6 3" />
+                  </svg>
+                  <svg id="icon-pause" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" style="display: none">
+                    <rect x="6" y="4" width="4" height="16" rx="1" />
+                    <rect x="14" y="4" width="4" height="16" rx="1" />
+                  </svg>
+                </button>
+                <button id="btn-next" class="btn btn-ghost btn-icon" title="Next in queue (N)">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                    <polygon points="5 4 15 12 5 20 5 4" />
+                    <line x1="19" y1="5" x2="19" y2="19" />
+                  </svg>
+                </button>
+              </div>
+
+              <div class="volume-group">
+                <button id="btn-mute" class="btn btn-ghost btn-icon" title="Mute / Unmute (M)">
+                  <svg id="icon-vol-on" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                    <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                    <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+                  </svg>
+                  <svg id="icon-vol-off" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: none">
+                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                    <line x1="23" y1="9" x2="17" y2="15" />
+                    <line x1="17" y1="9" x2="23" y2="15" />
+                  </svg>
+                </button>
+                <input id="volume-slider" class="volume-slider" type="range" min="0" max="100" value="90" aria-label="Volume" />
+                <button id="btn-fullscreen" class="btn btn-ghost btn-icon" title="Fullscreen stage (F)">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="15 3 21 3 21 9" />
+                    <polyline points="9 21 3 21 3 15" />
+                    <line x1="21" y1="3" x2="14" y2="10" />
+                    <line x1="3" y1="21" x2="10" y2="14" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <!-- Karaoke Audio FX Rack -->
+            <div class="fx-rack">
+              <div class="fx-control" title="Reduces centered lead vocals on regular stereo MP3/MP4 songs while keeping bass">
+                <span class="fx-label">Vocal Cut</span>
+                <input id="vocal-cut-slider" class="fx-slider" type="range" min="0" max="100" value="0" />
+                <span id="vocal-cut-val" class="fx-value">0%</span>
+              </div>
+
+              <div class="fx-control" title="Shift pitch in semitones without changing song speed">
+                <span class="fx-label">Key</span>
+                <div class="fx-stepper">
+                  <button id="btn-key-down" class="step-btn" aria-label="Key down">-</button>
+                  <span id="key-val" class="fx-value">0</span>
+                  <button id="btn-key-up" class="step-btn" aria-label="Key up">+</button>
+                </div>
+              </div>
+
+              <div class="fx-control" title="Adjust playback speed while keeping pitch">
+                <span class="fx-label">Tempo</span>
+                <div class="fx-stepper">
+                  <button id="btn-tempo-down" class="step-btn" aria-label="Slower">-</button>
+                  <span id="tempo-val" class="fx-value">1.00x</span>
+                  <button id="btn-tempo-up" class="step-btn" aria-label="Faster">+</button>
+                </div>
+              </div>
+
+              <div style="display: flex; align-items: center; gap: 6px">
+                <button id="btn-bg-music" class="btn btn-secondary btn-sm" title="Configure automatic background / intermission music between songs">
+                  &#9835; BG Music
+                </button>
+                <button id="btn-bg-stop" class="btn btn-danger btn-sm" style="display: none" title="Immediately silence background music">
+                  &#9632; Stop BG
+                </button>
+                <button id="btn-mic" class="btn btn-secondary btn-sm" title="Turn on live microphone with karaoke echo">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                    <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                    <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                  </svg>
+                  Mic Off
+                </button>
+                <button id="btn-lyrics" class="btn btn-secondary btn-sm" title="Edit or load synced lyrics for current song">
+                  Lyrics
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Right: Private Host Drawer (Queue, Playlists, Library, History) -->
+        <aside class="drawer-panel" id="drawer-panel">
+          <nav class="drawer-tabs drawer-tabs-4" role="tablist">
+            <button class="tab-btn active" data-tab="queue" role="tab" aria-selected="true">
+              Queue <span id="badge-queue" class="tab-badge">0</span>
+            </button>
+            <button class="tab-btn" data-tab="playlists" role="tab" aria-selected="false">
+              Playlists <span id="badge-playlists" class="tab-badge">0</span>
+            </button>
+            <button class="tab-btn" data-tab="library" role="tab" aria-selected="false">
+              Library <span id="badge-library" class="tab-badge">0</span>
+            </button>
+            <button class="tab-btn" data-tab="history" role="tab" aria-selected="false">
+              History <span id="badge-history" class="tab-badge">0</span>
+            </button>
+          </nav>
+
+          <div class="drawer-body">
+            <!-- TAB 1: QUEUE -->
+            <div id="pane-queue" class="tab-pane active">
+              <div class="pane-toolbar">
+                <div class="toolbar-row">
+                  <div class="singer-input-wrap" title="Optional: tag songs you queue with a singer's name">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--accent-gold)" stroke-width="2">
+                      <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                      <circle cx="12" cy="7" r="4" />
+                    </svg>
+                    <input id="default-singer-input" type="text" placeholder="Singer name for next song (optional)" maxlength="40" />
+                  </div>
+                  <button id="btn-spoiler-free" class="btn btn-cyan btn-sm" title="When ON, guests watching the HDMI TV cannot see upcoming songs">
+                    TV Private: ON
+                  </button>
+                </div>
+
+                <div class="toolbar-row">
+                  <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap">
+                    <label style="font-size: 11.5px; color: var(--text-secondary)">Break:</label>
+                    <select id="countdown-select" class="select-pill" title="Unified intermission break between queued songs">
+                      <option value="0">Instant</option>
+                      <option value="3">3s break</option>
+                      <option value="5">5s break</option>
+                      <option value="7" selected>7s break</option>
+                      <option value="10">10s break</option>
+                      <option value="15">15s break</option>
+                    </select>
+                    <button id="btn-fair-play" class="btn btn-secondary btn-sm" title="Auto-interleave singers (Alex → Maya → Sam → Alex) when adding to queue">Fair Play</button>
+                    <button id="btn-loop-queue" class="btn btn-secondary btn-sm" title="Loop finished songs back to the end of queue">Loop</button>
+                  </div>
+
+                  <div style="display: flex; align-items: center; gap: 3px">
+                    <button id="btn-rotate-queue" class="btn btn-ghost btn-sm" title="Sort current queue into Fair-Play singer rotation right now">Rotate</button>
+                    <button id="btn-paste-queue" class="btn btn-secondary btn-sm" title="Paste MP4/MP3 files copied in Finder or Explorer (Cmd/Ctrl+V)">Paste</button>
+                    <button id="btn-save-queue-playlist" class="btn btn-ghost btn-sm" title="Save current queue as a reusable playlist">Save</button>
+                    <button id="btn-shuffle-queue" class="btn btn-ghost btn-sm" title="Shuffle Up Next">Shuffle</button>
+                    <button id="btn-clear-queue" class="btn btn-ghost btn-sm" title="Clear all queued songs">Clear</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Now Playing Highlight -->
+              <div id="queue-now-card" class="now-playing-card is-hidden">
+                <div id="queue-eq-bars" class="eq-bars">
+                  <span></span><span></span><span></span>
+                </div>
+                <div class="item-meta">
+                  <div id="queue-now-title" class="item-title"></div>
+                  <div class="item-sub">
+                    <span id="queue-now-format" class="format-pill mp4">MP4</span>
+                    <span id="queue-now-artist" class="item-artist"></span>
+                    <span id="queue-now-singer" class="singer-chip" style="display: none"></span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Pending Guest Song Requests (Host Approval) -->
+              <div id="requests-box" class="requests-box is-hidden">
+                <div class="requests-head">
+                  <span id="requests-title">Guest Song Requests (0)</span>
+                  <span style="font-size: 11px; color: var(--text-muted)">Approve to add to Queue</span>
+                </div>
+                <div id="requests-list" class="requests-list"></div>
+              </div>
+
+              <div class="section-heading">
+                <span>Private Up Next &bull; Drag, Drop, or Paste</span>
+                <span id="queue-total-time"></span>
+              </div>
+
+              <div id="queue-list" class="item-list"></div>
+            </div>
+
+            <!-- TAB 2: PLAYLISTS -->
+            <div id="pane-playlists" class="tab-pane">
+              <div id="playlists-overview" class="playlists-view">
+                <div class="pane-toolbar">
+                  <div class="toolbar-row">
+                    <div class="singer-input-wrap">
+                      <input id="new-playlist-name" type="text" placeholder="New playlist name (e.g. Friday Night Hits)..." maxlength="60" />
+                    </div>
+                    <button id="btn-create-playlist" class="btn btn-primary btn-sm">+ Create</button>
+                  </div>
+                  <div style="font-size: 11.5px; color: var(--text-muted)">
+                    Playlists sync live to all connected phones &amp; tablets on your Wi-Fi.
+                  </div>
+                </div>
+                <div id="playlists-list" class="item-list"></div>
+              </div>
+
+              <div id="playlist-detail" class="playlists-view is-hidden">
+                <div class="pane-toolbar">
+                  <div class="toolbar-row">
+                    <button id="btn-pl-back" class="btn btn-ghost btn-sm">&larr; All Playlists</button>
+                    <div style="display: flex; gap: 5px">
+                      <button id="btn-pl-rename" class="btn btn-ghost btn-sm">Rename</button>
+                      <button id="btn-pl-delete" class="btn btn-ghost btn-sm" style="color: #ff7a9c">Delete</button>
+                    </div>
+                  </div>
+                  <div class="toolbar-row">
+                    <strong id="pl-detail-title" style="font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Playlist</strong>
+                    <div style="display: flex; gap: 6px; flex-shrink: 0">
+                      <button id="btn-pl-queue-append" class="btn btn-cyan btn-sm">+ Add to Queue</button>
+                      <button id="btn-pl-queue-replace" class="btn btn-primary btn-sm">Play List</button>
+                    </div>
+                  </div>
+                  <div class="toolbar-row">
+                    <select id="pl-add-track-select" class="select-pill" style="flex: 1; height: 32px">
+                      <option value="">+ Add a song from Library to this playlist…</option>
+                    </select>
+                    <button id="btn-pl-add-selected" class="btn btn-secondary btn-sm">Add</button>
+                    <button id="btn-paste-playlist" class="btn btn-secondary btn-sm" title="Paste MP4/MP3 files copied in Finder or Explorer into this playlist (Cmd/Ctrl+V)">Paste</button>
+                  </div>
+                </div>
+                <div class="section-heading">
+                  <span>Playlist Order &bull; Drag, Drop, or Paste</span>
+                  <span id="pl-detail-meta"></span>
+                </div>
+                <div id="pl-items-list" class="item-list"></div>
+              </div>
+            </div>
+
+            <!-- TAB 3: LIBRARY -->
+            <div id="pane-library" class="tab-pane">
+              <div class="pane-toolbar">
+                <div class="search-box">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2">
+                    <circle cx="11" cy="11" r="8" />
+                    <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                  </svg>
+                  <input id="library-search" type="text" placeholder="Search MP4 & MP3 songs or artists..." />
+                </div>
+
+                <div class="filter-row">
+                  <div class="chip-group">
+                    <button class="filter-chip active" data-filter="all">All</button>
+                    <button class="filter-chip" data-filter="favorites">&#9733; Favorites</button>
+                    <button class="filter-chip" data-filter="video">MP4</button>
+                    <button class="filter-chip" data-filter="audio">MP3</button>
+                  </div>
+                  <div style="display: flex; gap: 4px">
+                    <button id="btn-rescan-folders" class="btn btn-ghost btn-sm" title="Rescan linked local folders">Rescan</button>
+                    <button id="btn-queue-all" class="btn btn-cyan btn-sm" title="Add all visible songs to queue">+ Queue All</button>
+                  </div>
+                </div>
+              </div>
+
+              <div id="folders-bar" class="folders-bar is-hidden"></div>
+              <div id="tag-filter-bar" class="folders-bar is-hidden"></div>
+
+              <div id="library-list" class="item-list"></div>
+            </div>
+
+            <!-- TAB 4: HISTORY -->
+            <div id="pane-history" class="tab-pane">
+              <div class="section-heading">
+                <span>Recently Performed</span>
+                <span>Click + to Re-Queue</span>
+              </div>
+              <div id="history-list" class="item-list"></div>
+            </div>
+          </div>
+        </aside>
+      </main>
+    </div>
+
+    <!-- Hidden Browser File Picker -->
+    <input
+      id="hidden-file-input"
+      type="file"
+      multiple
+      accept=".mp4,.mp3,.m4v,.m4a,.wav,.webm,.lrc,.srt,.vtt,video/mp4,audio/mpeg"
+      style="display: none"
+    />
+    <input
+      id="hidden-lyric-input"
+      type="file"
+      accept=".lrc,.srt,.vtt,.txt"
+      style="display: none"
+    />
+    <input
+      id="hidden-bg-file-input"
+      type="file"
+      multiple
+      accept=".mp3,.mp4,.m4a,.m4v,.wav,.webm,audio/mpeg,video/mp4"
+      style="display: none"
+    />
+    <input
+      id="hidden-backup-input"
+      type="file"
+      accept=".json,application/json"
+      style="display: none"
+    />
+
+    <!-- Drag & Drop Overlay -->
+    <div id="drop-overlay" class="drop-overlay">
+      <div class="drop-overlay-box">
+        <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#08d9d6" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+          <polyline points="17 8 12 3 7 8" />
+          <line x1="12" y1="3" x2="12" y2="15" />
+        </svg>
+        <h2 id="drop-overlay-title">Drop MP4, MP3, Folders, or Lyric Files</h2>
+        <p id="drop-overlay-desc">Drop to add directly to your active list — zero uploads, zero subscriptions.</p>
+      </div>
+    </div>
+
+    <!-- Modal 1: Local Folder Browser -->
+    <div id="modal-folder" class="modal-backdrop">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3>Link a Local Karaoke Folder</h3>
+          <button class="btn btn-ghost btn-icon" data-close-modal="modal-folder">&times;</button>
+        </div>
+        <div class="modal-body">
+          <p style="margin: 0; font-size: 13px; color: var(--text-secondary)">
+            Link any folder containing your downloaded <strong>MP4</strong> or <strong>MP3</strong> files. Linked tracks stream directly from disk (zero copying) and are instantly visible on your HDMI TV and remote devices.
+          </p>
+          <div id="quick-locations" class="quick-locs"></div>
+          <div class="path-bar">
+            <button id="btn-folder-up" class="btn btn-secondary btn-sm">Up</button>
+            <span id="folder-current-path">~</span>
+            <strong id="folder-media-count" style="color: var(--accent-cyan); font-size: 11.5px">0 tracks</strong>
+          </div>
+          <div id="folder-browser-list" class="folder-list"></div>
+        </div>
+        <div class="modal-footer">
+          <button id="btn-native-mac-files" class="btn btn-secondary btn-sm" style="display: none">
+            Pick Specific Files in Finder…
+          </button>
+          <div style="display: flex; gap: 8px; margin-left: auto">
+            <button class="btn btn-ghost" data-close-modal="modal-folder">Cancel</button>
+            <button id="btn-confirm-link-folder" class="btn btn-primary">Link This Folder</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal 2: HDMI TV Privacy & Remote Device Control -->
+    <div id="modal-devices" class="modal-backdrop">
+      <div class="modal-card" style="width: min(680px, 96vw)">
+        <div class="modal-header">
+          <h3>HDMI TV Output &amp; Multi-Device Remote</h3>
+          <button class="btn btn-ghost btn-icon" data-close-modal="modal-devices">&times;</button>
+        </div>
+        <div class="modal-body">
+          <!-- HDMI TV Section -->
+          <div class="settings-box">
+            <div class="settings-box-head">
+              <div>
+                <h4>1. HDMI TV Display (Guest Screen)</h4>
+                <p>Extend your TV display (do <strong>not</strong> Mirror) so only the active song shows fullscreen on the TV — no mouse, no menu bar, no queue.</p>
+              </div>
+              <div style="display: flex; gap: 6px; flex-shrink: 0">
+                <button id="btn-open-display-settings" class="btn btn-secondary btn-sm" style="display: none">Display Settings</button>
+                <button id="btn-modal-open-tv" class="btn btn-cyan btn-sm">Open HDMI TV</button>
+              </div>
+            </div>
+
+            <div id="tv-display-banner" class="display-banner" style="display: none"></div>
+
+            <div class="toggle-list">
+              <label class="toggle-row">
+                <div>
+                  <strong>Hide Upcoming Songs on TV (Spoiler-Free)</strong>
+                  <span>Hides the "Up Next" banner and next song title during intermissions</span>
+                </div>
+                <input id="chk-tv-spoiler-free" type="checkbox" checked />
+              </label>
+
+              <label class="toggle-row">
+                <div>
+                  <strong>Show Current Song Badge on TV</strong>
+                  <span>Turn off for edge-to-edge karaoke video with zero overlays</span>
+                </div>
+                <input id="chk-tv-now-playing" type="checkbox" checked />
+              </label>
+
+              <label class="toggle-row">
+                <div>
+                  <strong>Show "Scan to Join" QR on TV Idle Screen</strong>
+                  <span>Lets guests scan the TV between sets to browse the songbook on their phone</span>
+                </div>
+                <input id="chk-tv-join-qr" type="checkbox" checked />
+              </label>
+
+              <div class="link-field" style="margin-top: 6px">
+                <label>Party Title on TV Idle Screen (Optional Branding)</label>
+                <div class="copy-row">
+                  <input id="party-title-input" type="text" maxlength="80" placeholder="e.g. Maya's 30th Birthday Karaoke 🎉" />
+                  <button id="btn-save-party-title" class="btn btn-secondary btn-sm">Save</button>
+                </div>
+              </div>
+
+              <div class="link-field" style="margin-top: 4px">
+                <label>Audio Output Device (Send Sound Directly to HDMI TV / Speaker)</label>
+                <div class="copy-row">
+                  <select id="audio-output-select" class="select-pill" style="flex: 1; height: 34px">
+                    <option value="">System Default Audio Output</option>
+                  </select>
+                  <button id="btn-refresh-audio-outputs" class="btn btn-secondary btn-sm">Refresh</button>
+                </div>
+              </div>
+
+              <label class="toggle-row" style="margin-top: 4px">
+                <div>
+                  <strong>Auto Volume Normalization (Consistent Loudness)</strong>
+                  <span>Balances quiet MP3s &amp; loud YouTube downloads automatically using bundled ffmpeg</span>
+                </div>
+                <div style="display: flex; align-items: center; gap: 8px">
+                  <button id="btn-normalize-all" class="btn btn-secondary btn-sm" type="button">Analyze All</button>
+                  <input id="chk-vol-norm" type="checkbox" checked />
+                </div>
+              </label>
+            </div>
+            <div class="tip-line">
+              Tip: To play audio through your TV speakers over HDMI, choose your TV in <strong>macOS System Settings &rarr; Sound &rarr; Output</strong>.
+            </div>
+          </div>
+
+          <!-- Another Device (Wi-Fi Remote) Section -->
+          <div class="settings-box">
+            <div class="settings-box-head">
+              <div>
+                <h4>2. Control or View Playlists from Another Device</h4>
+                <p>Scan with any phone, tablet, or laptop on the same Wi-Fi to organize playlists, add to the queue, or control playback remotely.</p>
+              </div>
+              <span id="devices-presence-pill" class="presence-pill">0 Remotes &bull; 0 TVs</span>
+            </div>
+
+            <div class="remote-connect-grid">
+              <div class="qr-card">
+                <div id="remote-qr-box" class="qr-box">Loading QR…</div>
+                <span style="font-size: 11px; color: var(--text-secondary)">Scan for Remote Control</span>
+              </div>
+
+              <div class="remote-links-col">
+                <div class="link-field">
+                  <label>Full Remote Control &amp; Playlist Organizer</label>
+                  <div class="copy-row">
+                    <input id="remote-url-input" type="text" readonly value="Loading..." />
+                    <button id="btn-copy-remote" class="btn btn-secondary btn-sm">Copy</button>
+                    <button id="btn-open-remote" class="btn btn-ghost btn-sm">Open</button>
+                  </div>
+                </div>
+
+                <div class="link-field">
+                  <label>View-Only Songbook &amp; Playlists (For Guests)</label>
+                  <div class="copy-row">
+                    <input id="view-url-input" type="text" readonly value="Loading..." />
+                    <button id="btn-copy-view" class="btn btn-secondary btn-sm">Copy</button>
+                  </div>
+                </div>
+
+                <div class="link-field">
+                  <label>Optional Host PIN (Protects Remote Controls)</label>
+                  <div class="copy-row">
+                    <input id="remote-pin-input" type="text" inputmode="numeric" maxlength="12" placeholder="No PIN (open on Wi-Fi)" />
+                    <button id="btn-save-pin" class="btn btn-primary btn-sm">Save PIN</button>
+                    <button id="btn-clear-pin" class="btn btn-ghost btn-sm">Clear</button>
+                  </div>
+                </div>
+
+                <label class="toggle-row" style="margin-top: 2px">
+                  <div>
+                    <strong>Allow Remote YouTube Downloads</strong>
+                    <span>Let connected phones download YouTube links into your Desktop folder (max 2 at once)</span>
+                  </div>
+                  <input id="chk-remote-downloads" type="checkbox" checked />
+                </label>
+
+                <label class="toggle-row" style="margin-top: 2px">
+                  <div>
+                    <strong>Allow Guest Song Requests (Host Approval)</strong>
+                    <span>Guests on the View-Only Songbook can request songs for you to approve or reject</span>
+                  </div>
+                  <input id="chk-guest-requests" type="checkbox" checked />
+                </label>
+              </div>
+            </div>
+
+            <div class="tip-line">
+              Note: Songs added via <strong>Link Folder</strong> or saved with the purple <strong>SAVE</strong> badge are instantly visible and playable from remote devices.
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-primary" style="margin-left: auto" data-close-modal="modal-devices">Done</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal 3: Add Track to Playlist Picker -->
+    <div id="modal-add-to-playlist" class="modal-backdrop">
+      <div class="modal-card" style="width: min(440px, 94vw)">
+        <div class="modal-header">
+          <h3 id="add-pl-modal-title">Add to Playlist</h3>
+          <button class="btn btn-ghost btn-icon" data-close-modal="modal-add-to-playlist">&times;</button>
+        </div>
+        <div class="modal-body">
+          <div id="add-pl-choices" class="folder-list" style="max-height: 220px"></div>
+          <div class="toolbar-row">
+            <div class="singer-input-wrap">
+              <input id="add-pl-new-name" type="text" placeholder="Or create a new playlist…" maxlength="60" />
+            </div>
+            <button id="btn-add-pl-create" class="btn btn-primary btn-sm">Create &amp; Add</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal 4: Lyrics Editor & Sync -->
+    <div id="modal-lyrics" class="modal-backdrop">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3 id="lyrics-modal-title">Track Lyrics</h3>
+          <button class="btn btn-ghost btn-icon" data-close-modal="modal-lyrics">&times;</button>
+        </div>
+        <div class="modal-body">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap">
+            <span style="font-size: 12.5px; color: var(--text-secondary)">
+              Supports synced <code>.lrc</code>, <code>.srt</code>, <code>.vtt</code>, or plain text lyrics.
+            </span>
+            <div style="display: flex; gap: 6px">
+              <button id="btn-load-lyric-file" class="btn btn-secondary btn-sm">Load .lrc / .srt</button>
+              <button id="btn-stamp-line" class="btn btn-cyan btn-sm" title="Stamp current playback timestamp onto current line">
+                + Stamp Time
+              </button>
+            </div>
+          </div>
+          <textarea
+            id="lyrics-editor-textarea"
+            class="lyrics-textarea"
+            placeholder="[00:12.00]Paste synced LRC lyrics or plain song lyrics here...&#10;[00:17.50]Tip: Press '+ Stamp Time' while playing to sync line by line!"
+          ></textarea>
+        </div>
+        <div class="modal-footer">
+          <button id="btn-clear-lyrics" class="btn btn-ghost btn-sm">Clear Lyrics</button>
+          <div style="display: flex; gap: 8px">
+            <button class="btn btn-ghost" data-close-modal="modal-lyrics">Cancel</button>
+            <button id="btn-save-lyrics" class="btn btn-primary">Save Lyrics</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal 5: Keyboard Shortcuts -->
+    <div id="modal-shortcuts" class="modal-backdrop">
+      <div class="modal-card" style="width: min(500px, 94vw)">
+        <div class="modal-header">
+          <h3>Keyboard Shortcuts &amp; Tips</h3>
+          <button class="btn btn-ghost btn-icon" data-close-modal="modal-shortcuts">&times;</button>
+        </div>
+        <div class="modal-body">
+          <div class="shortcut-grid">
+            <div class="shortcut-row"><span>Play / Pause</span><kbd>Space</kbd></div>
+            <div class="shortcut-row"><span>Next in Queue</span><kbd>N</kbd></div>
+            <div class="shortcut-row"><span>Restart Song</span><kbd>R</kbd></div>
+            <div class="shortcut-row"><span>Fullscreen Stage</span><kbd>F</kbd></div>
+            <div class="shortcut-row"><span>Mute / Unmute</span><kbd>M</kbd></div>
+            <div class="shortcut-row"><span>Paste Copied Files</span><kbd>Cmd/Ctrl + V</kbd></div>
+            <div class="shortcut-row"><span>Seek -5s / +5s</span><kbd>&larr; / &rarr;</kbd></div>
+            <div class="shortcut-row"><span>Volume Up / Down</span><kbd>&uarr; / &darr;</kbd></div>
+          </div>
+          <p style="margin: 4px 0 0; font-size: 12.5px; line-height: 1.55; color: var(--text-secondary)">
+            <strong>Dual-Screen HDMI Tip:</strong> Click <strong>HDMI TV</strong>, drag the window onto your TV, and press <kbd>F</kbd>. Keep <strong>TV Private: ON</strong> so you can add/reorder songs on your Mac or phone without guests seeing what is next!
+          </p>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-primary" style="margin-left: auto" data-close-modal="modal-shortcuts">Got it</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal 6: Background / Intermission Music -->
+    <div id="modal-bg-music" class="modal-backdrop">
+      <div class="modal-card" style="width: min(580px, 95vw)">
+        <div class="modal-header">
+          <h3>Background / Intermission Music</h3>
+          <button class="btn btn-ghost btn-icon" data-close-modal="modal-bg-music">&times;</button>
+        </div>
+        <div class="modal-body">
+          <div class="settings-box">
+            <label class="toggle-row">
+              <div>
+                <strong>Auto-Play Intermission Music</strong>
+                <span>Plays your background song(s) between queued songs, then fades out when the next song starts</span>
+              </div>
+              <input id="chk-bg-enabled" type="checkbox" />
+            </label>
+
+            <label class="toggle-row">
+              <div>
+                <strong>Only Play During Breaks Between Queued Songs</strong>
+                <span>Stops automatically when idle, paused, or queue finishes (never loops endlessly)</span>
+              </div>
+              <input id="chk-bg-only-between" type="checkbox" checked />
+            </label>
+
+            <div class="bg-controls-grid">
+              <div class="link-field">
+                <label>Play Between Queued Songs</label>
+                <select id="bg-break-select" class="select-pill" style="width: 100%; height: 34px">
+                  <option value="3">3 seconds</option>
+                  <option value="5">5 seconds</option>
+                  <option value="7" selected>7 seconds (Recommended)</option>
+                  <option value="10">10 seconds</option>
+                  <option value="15">15 seconds</option>
+                  <option value="20">20 seconds</option>
+                  <option value="30">30 seconds</option>
+                </select>
+              </div>
+
+              <div class="link-field">
+                <label>Song List Play Order</label>
+                <div class="segmented-toggle" role="group" aria-label="Background playback order">
+                  <button id="btn-bg-order-seq" type="button" class="seg-btn active" data-bg-order="sequential">
+                    In Line (Order)
+                  </button>
+                  <button id="btn-bg-order-shuffle" type="button" class="seg-btn" data-bg-order="shuffle">
+                    Shuffle
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="link-field">
+              <label>Intermission Music Source</label>
+              <select id="bg-source-select" class="select-pill" style="width: 100%; height: 36px">
+                <option value="custom">My Background Songs List (MP3 / MP4)</option>
+                <option value="lounge">Built-in KTV Lounge Chill (Offline Synth — Always Ready)</option>
+                <option value="library">All Library Songs (MP3 &amp; MP4)</option>
+              </select>
+            </div>
+
+            <div class="link-field">
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px">
+                <label style="margin: 0">Background Volume</label>
+                <span id="bg-vol-val" class="fx-value">25%</span>
+              </div>
+              <input id="bg-vol-slider" type="range" min="5" max="80" value="25" style="width: 100%" />
+            </div>
+
+            <div class="toolbar-row" style="padding-top: 4px">
+              <span id="bg-status-pill" class="presence-pill">Off</span>
+              <div style="display: flex; gap: 6px">
+                <button id="btn-bg-modal-stop" class="btn btn-danger btn-sm" style="display: none">&#9632; Stop BG</button>
+                <button id="btn-bg-skip" class="btn btn-secondary btn-sm">Next BG Track</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Custom Background Song List Manager (MP3 & MP4) -->
+          <div class="settings-box">
+            <div class="settings-box-head" style="align-items: center">
+              <div>
+                <h4>My Background Songs (MP3 / MP4)</h4>
+                <p>Add one or more MP3 / MP4 songs. They play for <strong><span id="bg-break-hint">7</span>s</strong> between queued songs in <strong><span id="bg-order-hint">In Line</span></strong> mode.</p>
+              </div>
+              <button id="btn-bg-clear" class="btn btn-ghost btn-sm" style="color: #ff7a9c">Clear List</button>
+            </div>
+
+            <div class="toolbar-row" style="gap: 6px; flex-wrap: wrap">
+              <select id="bg-add-track-select" class="select-pill" style="flex: 1; min-width: 190px; height: 34px">
+                <option value="">+ Pick an MP3 or MP4 from Library…</option>
+              </select>
+              <button id="btn-bg-add-selected" class="btn btn-cyan btn-sm">+ Add</button>
+              <button id="btn-bg-browse-files" class="btn btn-secondary btn-sm" title="Browse MP3 or MP4 files from your computer">
+                + Browse MP3/MP4
+              </button>
+            </div>
+
+            <div id="bg-tracks-list" class="bg-tracks-list"></div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <span class="tip-line" style="margin: 0">Tip: Click the <strong>&#9835;</strong> button on any song in your Library to add/remove it from Background Music!</span>
+          <button class="btn btn-primary" data-close-modal="modal-bg-music">Done</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal 7: YouTube Search & Link Downloader -->
+    <div id="modal-youtube" class="modal-backdrop">
+      <div class="modal-card" style="width: min(640px, 95vw)">
+        <div class="modal-header">
+          <h3>YouTube Karaoke Search &amp; Downloader</h3>
+          <button class="btn btn-ghost btn-icon" data-close-modal="modal-youtube">&times;</button>
+        </div>
+        <div class="modal-body">
+          <!-- In-App YouTube Search -->
+          <div class="settings-box">
+            <div class="link-field">
+              <label>Search YouTube Karaoke Songs (No Browser Needed)</label>
+              <div class="copy-row">
+                <input id="yt-search-input" type="text" placeholder="e.g. Adele Hello karaoke lyrics…" />
+                <button id="btn-yt-search" class="btn btn-cyan btn-sm">Search</button>
+              </div>
+            </div>
+            <div id="yt-search-results" class="yt-search-results"></div>
+          </div>
+
+          <!-- Direct Link + Format & Quality Picker -->
+          <div class="settings-box">
+            <div class="link-field">
+              <label>Or Paste a Direct YouTube Link</label>
+              <div class="copy-row">
+                <input id="yt-modal-url" type="url" placeholder="https://www.youtube.com/watch?v=..." />
+                <button id="btn-yt-modal-go" class="btn btn-primary btn-sm">Download</button>
+              </div>
+            </div>
+            <div class="toolbar-row" style="flex-wrap: wrap; gap: 8px">
+              <div style="display:flex;align-items:center;gap:6px">
+                <label style="font-size:12px;color:var(--text-secondary)">Format:</label>
+                <select id="yt-modal-format" class="select-pill">
+                  <option value="mp4">MP4 Video</option>
+                  <option value="mp3">MP3 Audio</option>
+                </select>
+                <select id="yt-modal-quality" class="select-pill" title="Video quality for MP4 downloads">
+                  <option value="1080" selected>1080p HD</option>
+                  <option value="720">720p</option>
+                  <option value="480">480p Fast</option>
+                </select>
+              </div>
+              <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer">
+                <input id="yt-modal-autoqueue" type="checkbox" checked style="accent-color: var(--accent-cyan)" />
+                Auto-add to Queue
+              </label>
+            </div>
+            <div class="toolbar-row">
+              <span class="tip-line" style="margin:0">Saves into: <code id="yt-save-path">Desktop/StageBox Karaoke</code></span>
+              <button id="btn-yt-open-folder" class="btn btn-secondary btn-sm">Open Folder</button>
+            </div>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <strong style="font-size:12px;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-muted)">Active &amp; Recent Downloads</strong>
+            <div id="yt-jobs-list" style="display:flex;flex-direction:column;gap:8px;max-height:200px;overflow-y:auto"></div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <span class="tip-line" style="margin:0">Downloads save straight to your Desktop folder and sync to all devices.</span>
+          <button class="btn btn-primary" data-close-modal="modal-youtube">Done</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal 8: Unified Settings & Backup Panel -->
+    <div id="modal-settings" class="modal-backdrop">
+      <div class="modal-card" style="width: min(620px, 95vw)">
+        <div class="modal-header">
+          <h3>StageBox Settings</h3>
+          <button class="btn btn-ghost btn-icon" data-close-modal="modal-settings">&times;</button>
+        </div>
+        <nav class="settings-tabs" role="tablist">
+          <button class="settings-tab active" data-stab="playback" type="button">Playback &amp; Audio</button>
+          <button class="settings-tab" data-stab="tv" type="button">HDMI TV</button>
+          <button class="settings-tab" data-stab="bg" type="button">Background Music</button>
+          <button class="settings-tab" data-stab="backup" type="button">Remote &amp; Backup</button>
+        </nav>
+        <div class="modal-body">
+          <!-- Tab 1: Playback & Audio -->
+          <div id="spane-playback" class="settings-pane active">
+            <div class="settings-box">
+              <div class="toolbar-row">
+                <div>
+                  <strong style="font-size: 13px">Intermission Break Between Songs</strong>
+                  <div style="font-size: 11.5px; color: var(--text-muted)">Countdown &amp; BG music duration before the next queued song starts</div>
+                </div>
+                <select id="set-break-select" class="select-pill" style="height: 34px">
+                  <option value="0">Instant (0s)</option>
+                  <option value="3">3 seconds</option>
+                  <option value="5">5 seconds</option>
+                  <option value="7">7 seconds</option>
+                  <option value="10">10 seconds</option>
+                  <option value="15">15 seconds</option>
+                </select>
+              </div>
+              <label class="toggle-row">
+                <div>
+                  <strong>Fair Play Singer Rotation</strong>
+                  <span>Automatically interleave singers (Alex &rarr; Maya &rarr; Sam &rarr; Alex)</span>
+                </div>
+                <input id="set-fair-play" type="checkbox" />
+              </label>
+              <label class="toggle-row">
+                <div>
+                  <strong>Loop Queue</strong>
+                  <span>Return finished songs to the end of the queue</span>
+                </div>
+                <input id="set-loop-queue" type="checkbox" />
+              </label>
+              <label class="toggle-row">
+                <div>
+                  <strong>Auto Volume Normalization</strong>
+                  <span>Level quiet MP3s and loud YouTube videos automatically via ffmpeg</span>
+                </div>
+                <input id="set-vol-norm" type="checkbox" checked />
+              </label>
+              <label class="toggle-row">
+                <div>
+                  <strong>Global Hardware Media Keys (&#9199; / &#9197; / &#9198;)</strong>
+                  <span>Control Play/Pause/Next from your keyboard even while working in other apps</span>
+                </div>
+                <input id="set-media-keys" type="checkbox" checked />
+              </label>
+              <label class="toggle-row">
+                <div>
+                  <strong>Fun Mic Scoring Card (with Live Mic)</strong>
+                  <span>Shows a fun celebration score &amp; star rating on TV after singing with Live Mic</span>
+                </div>
+                <input id="set-fun-scoring" type="checkbox" checked />
+              </label>
+              <div class="toolbar-row" style="padding-top: 4px">
+                <span style="font-size: 12px; color: var(--text-secondary)">Route sound to HDMI TV / Bluetooth speaker:</span>
+                <button id="btn-set-open-audio" class="btn btn-secondary btn-sm">Audio Output Picker&hellip;</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tab 2: HDMI TV -->
+          <div id="spane-tv" class="settings-pane">
+            <div class="settings-box">
+              <label class="toggle-row">
+                <div>
+                  <strong>Hide Upcoming Songs on TV (Spoiler-Free)</strong>
+                  <span>Keep Up Next song titles private from guests</span>
+                </div>
+                <input id="set-tv-spoiler" type="checkbox" checked />
+              </label>
+              <label class="toggle-row">
+                <div>
+                  <strong>Show Current Song Badge on TV</strong>
+                  <span>Turn off for clean edge-to-edge video</span>
+                </div>
+                <input id="set-tv-now" type="checkbox" checked />
+              </label>
+              <label class="toggle-row">
+                <div>
+                  <strong>Show "Scan to Join" QR on TV Idle Screen</strong>
+                  <span>Lets guests scan the TV to browse the songbook</span>
+                </div>
+                <input id="set-tv-qr" type="checkbox" checked />
+              </label>
+              <label class="toggle-row">
+                <div>
+                  <strong>Show Live Crowd Reactions on TV</strong>
+                  <span>Let guests tap &#128079;&#128293;&#10084;&#65039;&#127908; on their phones to float reactions across the TV</span>
+                </div>
+                <input id="set-tv-reactions" type="checkbox" checked />
+              </label>
+              <label class="toggle-row">
+                <div>
+                  <strong>Auto-Open HDMI TV When Extended Display Connects</strong>
+                  <span>Automatically launches the fullscreen TV stage when you plug in or extend an HDMI TV</span>
+                </div>
+                <input id="set-auto-tv" type="checkbox" checked />
+              </label>
+              <div class="toolbar-row" style="padding-top: 6px">
+                <button id="btn-set-open-tv" class="btn btn-cyan btn-sm">Open HDMI TV</button>
+                <button id="btn-set-display-settings" class="btn btn-secondary btn-sm">Display &amp; Branding&hellip;</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tab 3: Background Music -->
+          <div id="spane-bg" class="settings-pane">
+            <div class="settings-box">
+              <label class="toggle-row">
+                <div>
+                  <strong>Auto-Play Intermission Music</strong>
+                  <span>Fade in background songs between queued karaoke performances</span>
+                </div>
+                <input id="set-bg-enabled" type="checkbox" />
+              </label>
+              <label class="toggle-row">
+                <div>
+                  <strong>Only Play During Breaks Between Queued Songs</strong>
+                  <span>Stops automatically when idle, paused, or finished (no endless loop)</span>
+                </div>
+                <input id="set-bg-only-between" type="checkbox" checked />
+              </label>
+              <div class="toolbar-row" style="padding-top: 6px">
+                <span style="font-size: 12px; color: var(--text-secondary)">Manage custom MP3/MP4 BG list, In-Line / Shuffle &amp; Volume:</span>
+                <button id="btn-set-open-bg" class="btn btn-cyan btn-sm">Manage BG Songs&hellip;</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tab 4: Remote & Backup -->
+          <div id="spane-backup" class="settings-pane">
+            <div class="settings-box">
+              <label class="toggle-row">
+                <div>
+                  <strong>Allow Remote YouTube Downloads</strong>
+                  <span>Connected phones can download YouTube links into your Desktop folder</span>
+                </div>
+                <input id="set-remote-dl" type="checkbox" checked />
+              </label>
+              <label class="toggle-row">
+                <div>
+                  <strong>Allow Guest Song Requests</strong>
+                  <span>View-Only Songbook guests can request songs for your approval</span>
+                </div>
+                <input id="set-guest-req" type="checkbox" checked />
+              </label>
+            </div>
+
+            <div class="settings-box">
+              <div class="settings-box-head">
+                <div>
+                  <h4>Backup &amp; Restore</h4>
+                  <p>Export your playlists, favorites, custom tags, synced lyrics, and settings into one JSON file — handy when moving to a new Mac or PC.</p>
+                </div>
+              </div>
+              <div style="display: flex; gap: 8px; flex-wrap: wrap">
+                <button id="btn-export-backup" class="btn btn-cyan btn-sm">Export Backup (.json)</button>
+                <button id="btn-import-backup" class="btn btn-secondary btn-sm">Restore from Backup&hellip;</button>
+                <button id="btn-copy-diagnostics" class="btn btn-ghost btn-sm" title="Copy app version, display info, and recent logs for troubleshooting">Copy Diagnostics</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-primary" style="margin-left: auto" data-close-modal="modal-settings">Done</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast Container -->
+    <div id="toast-stack" class="toast-stack"></div>
+
+    <script type="module" src="/js/app.js"></script>
+  </body>
+</html>

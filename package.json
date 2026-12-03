@@ -1,0 +1,91 @@
+{
+  "name": "stagebox-karaoke",
+  "version": "1.0.0",
+  "description": "100% local, zero-subscription desktop karaoke app for MP4 and MP3 files with spoiler-free HDMI TV output, playlists, and Wi-Fi multi-device remote control.",
+  "author": "StageBox Karaoke",
+  "type": "module",
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "electron .",
+    "start:web": "node server.js",
+    "test": "node --test tests/*.test.js",
+    "build:mac": "electron-builder --mac",
+    "build:mac:universal": "electron-builder --mac --universal",
+    "build:mac:all": "electron-builder --mac --universal",
+    "build:win": "electron-builder --win nsis portable --x64",
+    "build:win:zip": "electron-builder --win zip --x64",
+    "build:all": "electron-builder --mac --win"
+  },
+  "build": {
+    "appId": "com.stagebox.karaoke",
+    "productName": "StageBox Karaoke",
+    "copyright": "Copyright © 2026 StageBox Karaoke",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "electron/**/*",
+      "lib/**/*",
+      "public/**/*",
+      "server.js",
+      "build/icon.png",
+      "package.json"
+    ],
+    "mac": {
+      "category": "public.app-category.music",
+      "icon": "build/icon.icns",
+      "identity": null,
+      "target": [
+        {
+          "target": "dmg",
+          "arch": ["arm64"]
+        },
+        {
+          "target": "zip",
+          "arch": ["arm64"]
+        }
+      ],
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "StageBox Karaoke uses your microphone only when you turn on Live Mic + Echo."
+      }
+    },
+    "dmg": {
+      "title": "StageBox Karaoke",
+      "window": {
+        "width": 540,
+        "height": 380
+      }
+    },
+    "win": {
+      "icon": "build/icon.ico",
+      "signExecutable": false,
+      "extraFiles": [
+        {
+          "from": "build/Install StageBox Karaoke.bat",
+          "to": "Install StageBox Karaoke.bat"
+        }
+      ],
+      "target": [
+        {
+          "target": "zip",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "StageBox Karaoke"
+    }
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
+  }
+}

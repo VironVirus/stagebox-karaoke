@@ -1,0 +1,6 @@
+# Protect configuration & setup files on Hostinger (LiteSpeed / Apache)
+<FilesMatch "^(config\.php|config\.example\.php|HOSTINGER_SETUP\.md)$">
+    Require all denied
+</FilesMatch>
+
+Options -Indexes
