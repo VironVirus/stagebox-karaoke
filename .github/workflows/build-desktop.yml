@@ -69,6 +69,33 @@ jobs:
           if (size < 50000000) throw new Error(`Installer is unexpectedly small: ${size} bytes`);
           console.log(`${files[0]}: ${size} bytes`);
           NODE
+      - name: Verify Mac disk image
+        if: runner.os == 'macOS'
+        run: hdiutil verify dist/*.dmg
+      - name: Install and launch Windows app
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem dist -Filter '*.exe' | Select-Object -First 1
+          $setup = Start-Process -FilePath $installer.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Installer failed with exit code $($setup.ExitCode)" }
+          $installed = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Filter 'StageBox Karaoke.exe' -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $installed) { throw 'Installed StageBox Karaoke.exe was not found' }
+          if (-not $installed.VersionInfo.ProductVersion.StartsWith('1.1.0')) { throw "Wrong installed version: $($installed.VersionInfo.ProductVersion)" }
+          $appProcess = Start-Process -FilePath $installed.FullName -PassThru
+          try {
+            $ready = $false
+            for ($attempt = 0; $attempt -lt 20; $attempt++) {
+              Start-Sleep -Seconds 1
+              try {
+                $response = Invoke-WebRequest 'http://127.0.0.1:3456/' -UseBasicParsing -TimeoutSec 2
+                if ($response.StatusCode -eq 200 -and $response.Content -match 'StageBox Karaoke') { $ready = $true; break }
+              } catch { }
+            }
+            if (-not $ready) { throw 'Installed app did not start its local website' }
+          } finally {
+            Stop-Process -Id $appProcess.Id -Force -ErrorAction SilentlyContinue
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
