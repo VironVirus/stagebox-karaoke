@@ -59,17 +59,17 @@
       <h2 id="choose-title">Choose your download</h2>
       <div class="choices">
         <div class="choice">
-          <div><strong>Windows PC</strong><p>Windows 10 or 11 · 64-bit · ZIP file. Unzip it, then run the included installer.</p></div>
-          <a class="button secondary" data-platform="windows" href="https://github.com/VironVirus/stagebox-karaoke/releases/download/v1.0.0/StageBox.Karaoke-1.0.0-win.zip">Download for Windows</a>
+          <div><strong>Windows PC</strong><p>Windows 10 or 11 · 64-bit. Open the Setup file and follow the steps.</p></div>
+          <a class="button secondary" data-platform="windows" href="https://github.com/VironVirus/stagebox-karaoke/releases/download/v1.1.0/StageBox.Karaoke.Setup.1.1.0.exe">Download for Windows</a>
         </div>
         <div class="choice">
           <div><strong>MacBook or Mac desktop</strong><p>Works with Apple Silicon and Intel Macs. Open the DMG and drag StageBox Karaoke to Applications.</p></div>
-          <a class="button secondary" data-platform="mac" href="https://github.com/VironVirus/stagebox-karaoke/releases/download/v1.0.0/StageBox.Karaoke-1.0.0-universal.dmg">Download for Mac</a>
+          <a class="button secondary" data-platform="mac" href="https://github.com/VironVirus/stagebox-karaoke/releases/download/v1.1.0/StageBox.Karaoke-1.1.0-universal.dmg">Download for Mac</a>
         </div>
       </div>
     </section>
     <p class="note"><strong>First launch:</strong> The app is not code signed yet, so your computer may ask you to confirm that you want to open it.</p>
-    <footer><span>Version 1.0.0 · Free download</span><a href="https://github.com/VironVirus/stagebox-karaoke/releases/tag/v1.0.0">View release details</a></footer>
+    <footer><span>Version 1.1.0 · Free download · Manual updates</span><a href="https://github.com/VironVirus/stagebox-karaoke/releases/tag/v1.1.0">View release details</a></footer>
   </main>
   <script>
     const platform = navigator.userAgentData?.platform || navigator.platform || navigator.userAgent || '';
