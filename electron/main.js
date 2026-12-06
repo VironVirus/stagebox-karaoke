@@ -17,12 +17,14 @@ import {
   shell,
 } from 'electron';
 import { createKaraokeServer } from '../server.js';
+import electronUpdater from 'electron-updater';
 import { readElectronClipboardPaths } from '../lib/clipboard-paths.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const APP_ROOT = path.resolve(__dirname, '..');
 const PRELOAD_PATH = path.join(__dirname, 'preload.cjs');
 const ICON_PATH = path.join(APP_ROOT, 'build', 'icon.png');
+const { autoUpdater } = electronUpdater;
 
 // Allow automatic karaoke playback & remote-triggered play without user-gesture blocks
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
@@ -37,6 +39,52 @@ let remoteWindow = null;
 let tray = null;
 let trayState = { playing: false, title: '', singer: '', bgActive: false };
 let desktopPrefs = { globalMediaKeys: true, autoOpenTvOnExternal: true };
+let updateState = { status: 'idle', version: app.getVersion(), latestVersion: null, message: 'Ready to check for updates.', progress: 0 };
+
+function setUpdateState(patch) {
+  updateState = { ...updateState, ...patch };
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('desktop:update-status', updateState);
+  }
+}
+
+function setupUpdates() {
+  if (!app.isPackaged || !['darwin', 'win32'].includes(process.platform)) {
+    setUpdateState({ status: 'development', message: 'Updates are checked in the installed desktop app.' });
+    return;
+  }
+  autoUpdater.autoDownload = false;
+  autoUpdater.autoInstallOnAppQuit = false;
+  autoUpdater.logger = {
+    info: (message) => appendLog('INFO', message),
+    warn: (message) => appendLog('WARN', message),
+    error: (message) => appendLog('ERROR', message),
+    debug: (message) => appendLog('DEBUG', message),
+  };
+  autoUpdater.on('checking-for-update', () => setUpdateState({ status: 'checking', message: 'Checking for a new version…' }));
+  autoUpdater.on('update-available', (info) => setUpdateState({
+    status: 'available', latestVersion: info.version, message: `Version ${info.version} is ready to download.`,
+  }));
+  autoUpdater.on('update-not-available', () => setUpdateState({
+    status: 'current', latestVersion: app.getVersion(), message: 'You have the latest version.',
+  }));
+  autoUpdater.on('download-progress', (progress) => setUpdateState({
+    status: 'downloading', progress: Math.round(progress.percent), message: `Downloading update… ${Math.round(progress.percent)}%`,
+  }));
+  autoUpdater.on('update-downloaded', (info) => setUpdateState({
+    status: 'downloaded', latestVersion: info.version, progress: 100, message: `Version ${info.version} is ready to install. Save your work first.`,
+  }));
+  autoUpdater.on('error', (error) => {
+    appendLog('ERROR', `Update check failed: ${error?.message || error}`);
+    setUpdateState({ status: 'error', message: 'Could not check for updates. Try again later.' });
+  });
+  setTimeout(() => {
+    autoUpdater.checkForUpdates().catch((error) => {
+      appendLog('ERROR', `Update check failed: ${error?.message || error}`);
+      setUpdateState({ status: 'error', message: 'Could not check for updates. Try again later.' });
+    });
+  }, 10000);
+}
 
 function appendLog(level, msg) {
   if (!logFilePath) return;
@@ -512,6 +560,34 @@ function buildAppMenu() {
 }
 
 function registerIpcHandlers() {
+  ipcMain.handle('desktop:get-version', () => ({
+    current: app.getVersion(),
+    update: updateState,
+    notes: JSON.parse(fs.readFileSync(path.join(APP_ROOT, 'public', 'release-notes.json'), 'utf8')),
+  }));
+  ipcMain.handle('desktop:check-update', async () => {
+    if (!app.isPackaged) return updateState;
+    try { await autoUpdater.checkForUpdates(); }
+    catch (error) {
+      appendLog('ERROR', `Update check failed: ${error?.message || error}`);
+      setUpdateState({ status: 'error', message: 'Could not check for updates. Try again later.' });
+    }
+    return updateState;
+  });
+  ipcMain.handle('desktop:download-update', async () => {
+    if (updateState.status !== 'available') return updateState;
+    try { await autoUpdater.downloadUpdate(); }
+    catch (error) {
+      appendLog('ERROR', `Update download failed: ${error?.message || error}`);
+      setUpdateState({ status: 'error', message: 'Could not download the update. Try again later.' });
+    }
+    return updateState;
+  });
+  ipcMain.handle('desktop:install-update', () => {
+    if (updateState.status !== 'downloaded') return false;
+    autoUpdater.quitAndInstall(false, true);
+    return true;
+  });
   ipcMain.handle('desktop:pick-media-files', async () => {
     const res = await dialog.showOpenDialog(mainWindow, {
       title: 'Select MP4 or MP3 Karaoke Files',
@@ -650,6 +726,7 @@ app.whenReady().then(async () => {
   setupTray();
   syncGlobalMediaKeys();
   createMainWindow();
+  setupUpdates();
 
   const notifyDisplays = (autoSnapOrOpenTv = false) => {
     const info = getDisplayInfo();

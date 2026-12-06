@@ -635,7 +635,7 @@ describe('Karaoke Local Server API & Streaming', () => {
     await fs.rm(subDir, { recursive: true, force: true });
   });
 
-  it('runs end-to-end YouTube download into Desktop folder with SSE progress, Library sync, and Fair-Play auto-queue', async () => {
+  it('runs end-to-end YouTube download into Desktop folder with SSE progress, Library sync, and Fair-Play auto-queue', { skip: process.platform === 'win32' ? 'Unix test binary mock; covered by macOS build' : false }, async () => {
     // Install a fast local mock yt-dlp + ffmpeg inside this isolated test server's dataDir/bin/
     const binDir = path.join(dataDir, 'bin');
     await fs.mkdir(binDir, { recursive: true });
@@ -987,7 +987,7 @@ exit 0
     assert.match(tvHtml, /id="tv-empty-title"/);
   });
 
-  it('supports Phase 3 Favorites, Tags, Backup/Restore, and YouTube in-app search', async () => {
+  it('supports Phase 3 Favorites, Tags, Backup/Restore, and YouTube in-app search', { skip: process.platform === 'win32' ? 'Unix test binary mock; covered by macOS build' : false }, async () => {
     const st0 = await fetch(`${baseUrl}/api/state`).then((r) => r.json());
     const track = st0.tracks[0];
     assert.ok(track);

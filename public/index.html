@@ -25,6 +25,7 @@
         </div>
 
         <div class="topbar-actions">
+          <button id="btn-whats-new" class="btn btn-secondary" type="button" title="Version, updates, and getting started">What's New <span id="update-badge" class="mini-pill" style="display:none">New</span></button>
           <button id="btn-youtube" class="btn btn-yt" title="Download a YouTube karaoke video or audio directly into your Desktop StageBox Karaoke folder">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
               <path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31.3 31.3 0 0 0 0 12a31.3 31.3 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31.3 31.3 0 0 0 24 12a31.3 31.3 0 0 0-.5-5.8ZM9.6 15.6V8.4l6.3 3.6-6.3 3.6Z" />
@@ -1195,9 +1196,44 @@
       </div>
     </div>
 
+    <div id="modal-whats-new" class="modal-backdrop">
+      <div class="modal-card" style="width:min(620px,95vw)">
+        <div class="modal-header">
+          <h3>StageBox Karaoke <span id="app-version-label"></span></h3>
+          <button class="btn btn-ghost btn-icon" type="button" data-close-modal="modal-whats-new" aria-label="Close">&times;</button>
+        </div>
+        <div class="modal-body">
+          <div class="settings-box">
+            <h4>Getting started</h4>
+            <ol class="onboarding-list">
+              <li><strong>Add songs:</strong> Click Import MP4 / MP3 or Link Folder.</li>
+              <li><strong>Show the stage:</strong> Connect a TV, then click HDMI TV. If it appears on the wrong screen, check your display settings.</li>
+              <li><strong>Use a phone:</strong> Click Remote and scan the QR code while both devices are on the same Wi-Fi.</li>
+              <li><strong>Use a microphone:</strong> Turn it on in Remote settings and allow microphone access when your computer asks.</li>
+            </ol>
+          </div>
+          <div class="settings-box">
+            <h4 id="release-notes-title">What's new</h4>
+            <ul id="release-notes-list" class="onboarding-list"></ul>
+          </div>
+          <div class="settings-box">
+            <div class="settings-box-head"><div><h4>App updates</h4><p id="update-status-text" role="status" aria-live="polite">Checking version…</p></div></div>
+            <div class="update-actions">
+              <button id="btn-check-update" class="btn btn-secondary btn-sm" type="button">Check now</button>
+              <button id="btn-download-update" class="btn btn-cyan btn-sm" type="button" hidden>Download update</button>
+              <button id="btn-install-update" class="btn btn-primary btn-sm" type="button" hidden>Restart and install</button>
+            </div>
+            <p class="update-help">You choose when to download and install. Your songs and playlists stay on this computer. <a href="https://apps.consolish.com/stagebox.html" target="_blank" rel="noopener noreferrer">Open the download page</a> if you prefer to install manually.</p>
+          </div>
+        </div>
+        <div class="modal-footer"><button class="btn btn-primary" type="button" data-close-modal="modal-whats-new">Done</button></div>
+      </div>
+    </div>
+
     <!-- Toast Container -->
     <div id="toast-stack" class="toast-stack"></div>
 
     <script type="module" src="/js/app.js"></script>
+    <script type="module" src="/js/updates.js"></script>
   </body>
 </html>

@@ -1,0 +1,9 @@
+{
+  "version": "1.1.0",
+  "title": "A smoother StageBox experience",
+  "changes": [
+    "Check for new versions from inside the desktop app.",
+    "See what changed in each version and reopen the getting-started guide.",
+    "Clearer setup help for your TV, microphone, and phone remote."
+  ]
+}

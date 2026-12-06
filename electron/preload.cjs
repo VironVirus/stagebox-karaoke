@@ -16,6 +16,15 @@ contextBridge.exposeInMainWorld('stageboxDesktop', {
   updateTrayPlayback: (snapshot) => ipcRenderer.send('desktop:tray-playback', snapshot),
   setDesktopPreferences: (prefs) => ipcRenderer.invoke('desktop:set-preferences', prefs),
   getDiagnostics: () => ipcRenderer.invoke('desktop:get-diagnostics'),
+  getVersion: () => ipcRenderer.invoke('desktop:get-version'),
+  checkUpdate: () => ipcRenderer.invoke('desktop:check-update'),
+  downloadUpdate: () => ipcRenderer.invoke('desktop:download-update'),
+  installUpdate: () => ipcRenderer.invoke('desktop:install-update'),
+  onUpdateStatus: (callback) => {
+    const handler = (_event, status) => callback(status);
+    ipcRenderer.on('desktop:update-status', handler);
+    return () => ipcRenderer.removeListener('desktop:update-status', handler);
+  },
   getPathForFile: (file) => {
     try {
       return webUtils.getPathForFile(file) || '';

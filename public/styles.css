@@ -26,6 +26,14 @@
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
+.onboarding-list { margin: 10px 0 0; padding-left: 21px; color: var(--text-secondary); font-size: 13px; line-height: 1.7; }
+.onboarding-list li + li { margin-top: 7px; }
+.onboarding-list strong { color: var(--text-primary); }
+.update-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.update-actions [hidden] { display: none; }
+.update-help { margin: 10px 0 0; color: var(--text-muted); font-size: 12px; }
+.update-help a { color: var(--accent-cyan); }
+[hidden] { display: none !important; }
 
 *,
 *::before,

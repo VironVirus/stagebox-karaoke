@@ -10,7 +10,9 @@ A **100% local, zero-subscription desktop karaoke app** for **macOS** and **Wind
 
 The `website-download/` folder contains a Hostinger page with a recommended download button for the visitor's computer and separate Windows and Mac choices. Downloads are open and free; no password, payment, or GitHub token is required. The buttons link to public release files. See [`website-download/HOSTINGER_SETUP.md`](website-download/HOSTINGER_SETUP.md) before publishing it.
 
-After running the build scripts, ready-to-install desktop packages are created in `dist/`:
+The next release adds a What's New panel, version display, first-run guide, and in-app update controls. Signed release setup is in [`SIGNING_AND_RELEASES.md`](SIGNING_AND_RELEASES.md). The current v1.0.0 download does not contain these features until a new installer is published.
+
+The public v1.0.0 release contains these installers:
 
 - **macOS (Apple Silicon):**
   - `StageBox Karaoke-1.0.0-arm64.dmg` — Double-click and drag **StageBox Karaoke** into **Applications**.
@@ -19,7 +21,7 @@ After running the build scripts, ready-to-install desktop packages are created i
   - `StageBox Karaoke-1.0.0-win.zip` — Extract on any Windows 10/11 PC and either double-click **`Install StageBox Karaoke.bat`** (installs into `%LOCALAPPDATA%\StageBox Karaoke` with Start Menu & Desktop shortcuts) or run **`StageBox Karaoke.exe`** directly without installing.
   - To build a single-file NSIS Setup `.exe` directly on a Windows PC (or via GitHub Actions in `.github/workflows/build-desktop.yml`), run `npm run build:win`.
 
-> **Note for macOS Gatekeeper / Windows SmartScreen:** Because these local builds are unsigned (no paid Apple Developer or Windows code-signing certificate), on macOS right-click **StageBox Karaoke.app → Open** the first time (or allow in *System Settings → Privacy & Security*). On Windows, click **More info → Run anyway** on the SmartScreen prompt.
+> **Note for macOS Gatekeeper / Windows SmartScreen:** The v1.0.0 installers are unsigned, so first-time opening may require an OS confirmation. Future release builds are configured to require code-signing credentials and will stop if those credentials are missing. See [`SIGNING_AND_RELEASES.md`](SIGNING_AND_RELEASES.md).
 
 ## Native Desktop Features
 

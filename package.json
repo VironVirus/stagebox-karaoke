@@ -1,6 +1,6 @@
 {
   "name": "stagebox-karaoke",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "100% local, zero-subscription desktop karaoke app for MP4 and MP3 files with spoiler-free HDMI TV output, playlists, and Wi-Fi multi-device remote control.",
   "author": "StageBox Karaoke",
   "type": "module",
@@ -18,6 +18,14 @@
   },
   "build": {
     "appId": "com.stagebox.karaoke",
+    "forceCodeSigning": true,
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "VironVirus",
+        "repo": "stagebox-karaoke"
+      }
+    ],
     "productName": "StageBox Karaoke",
     "copyright": "Copyright © 2026 StageBox Karaoke",
     "directories": {
@@ -35,15 +43,19 @@
     "mac": {
       "category": "public.app-category.music",
       "icon": "build/icon.icns",
-      "identity": null,
+      "notarize": true,
       "target": [
         {
           "target": "dmg",
-          "arch": ["arm64"]
+          "arch": [
+            "universal"
+          ]
         },
         {
           "target": "zip",
-          "arch": ["arm64"]
+          "arch": [
+            "universal"
+          ]
         }
       ],
       "extendInfo": {
@@ -59,7 +71,6 @@
     },
     "win": {
       "icon": "build/icon.ico",
-      "signExecutable": false,
       "extraFiles": [
         {
           "from": "build/Install StageBox Karaoke.bat",
@@ -68,8 +79,10 @@
       ],
       "target": [
         {
-          "target": "zip",
-          "arch": ["x64"]
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
         }
       ]
     },
@@ -87,5 +100,8 @@
   "devDependencies": {
     "electron": "^45.5.0",
     "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }
