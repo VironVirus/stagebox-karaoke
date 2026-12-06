@@ -2,6 +2,8 @@
 
 A **100% local, zero-subscription desktop karaoke app** for **macOS** and **Windows** — no web browser required to run. Play your downloaded **MP4** and **MP3** files in a continuous queue, send a **spoiler-free stage** straight to your **HDMI TV**, organize **Playlists**, and control everything from your phone or tablet over Wi-Fi.
 
+**Download the app (free):** [Windows 10/11](https://github.com/VironVirus/stagebox-karaoke/releases/download/v1.0.0/StageBox.Karaoke-1.0.0-win.zip) · [MacBook or Mac desktop](https://github.com/VironVirus/stagebox-karaoke/releases/download/v1.0.0/StageBox.Karaoke-1.0.0-universal.dmg)
+
 ## Desktop Installers (`dist/`)
 
 ### Free download page
