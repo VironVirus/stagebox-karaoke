@@ -28,7 +28,7 @@ jobs:
       - run: npm test
 
   build:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     needs: test
     strategy:
       fail-fast: false
@@ -49,41 +49,32 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Match release tag to app version
+        if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: node -e "if ('v' + require('./package.json').version !== process.env.GITHUB_REF_NAME) process.exit(1)"
-      - name: Confirm signing is ready
-        shell: bash
-        env:
-          MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
-          MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
-          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then
-            test -n "$MAC_CSC_LINK" && test -n "$MAC_CSC_KEY_PASSWORD" && test -n "$APPLE_ID" && test -n "$APPLE_APP_SPECIFIC_PASSWORD" && test -n "$APPLE_TEAM_ID"
-          else
-            test -n "$WIN_CSC_LINK" && test -n "$WIN_CSC_KEY_PASSWORD"
-          fi
-      - name: Build signed desktop app
+      - name: Build desktop installer
         run: ${{ matrix.command }} -- --publish never
         env:
-          CSC_LINK: ${{ runner.os == 'macOS' && secrets.MAC_CSC_LINK || secrets.WIN_CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ runner.os == 'macOS' && secrets.MAC_CSC_KEY_PASSWORD || secrets.WIN_CSC_KEY_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+      - name: Verify installer files
+        shell: bash
+        run: |
+          node --input-type=commonjs - <<'NODE'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const extension = process.platform === 'darwin' ? '.dmg' : '.exe';
+          const files = fs.readdirSync('dist').filter((name) => name.endsWith(extension));
+          if (files.length !== 1) throw new Error(`Expected one ${extension} installer; found ${files.join(', ')}`);
+          const size = fs.statSync(path.join('dist', files[0])).size;
+          if (size < 50000000) throw new Error(`Installer is unexpectedly small: ${size} bytes`);
+          console.log(`${files[0]}: ${size} bytes`);
+          NODE
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
           path: |
             dist/*.dmg
-            dist/*.zip
             dist/*.exe
-            dist/*.yml
-            dist/*.blockmap
           if-no-files-found: error
 
   release:
@@ -96,7 +87,7 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - name: Publish signed installers and update metadata
+      - name: Publish manual-download installers
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "StageBox Karaoke $GITHUB_REF_NAME" --notes-file RELEASE_NOTES.md

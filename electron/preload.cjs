@@ -18,8 +18,7 @@ contextBridge.exposeInMainWorld('stageboxDesktop', {
   getDiagnostics: () => ipcRenderer.invoke('desktop:get-diagnostics'),
   getVersion: () => ipcRenderer.invoke('desktop:get-version'),
   checkUpdate: () => ipcRenderer.invoke('desktop:check-update'),
-  downloadUpdate: () => ipcRenderer.invoke('desktop:download-update'),
-  installUpdate: () => ipcRenderer.invoke('desktop:install-update'),
+  openDownloadPage: () => ipcRenderer.invoke('desktop:open-download-page'),
   onUpdateStatus: (callback) => {
     const handler = (_event, status) => callback(status);
     ipcRenderer.on('desktop:update-status', handler);

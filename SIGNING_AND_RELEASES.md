@@ -1,6 +1,6 @@
-# Sign and release StageBox Karaoke
+# Future signed releases
 
-The source is prepared for signed macOS and Windows releases. The v1.1.0 installer cannot be published as signed until the owner adds the credentials below. Keep certificates and passwords in **GitHub → Settings → Secrets and variables → Actions**; never put them in the repo or chat.
+StageBox Karaoke v1.1.0 is distributed as a free, unsigned manual download. The app checks for new versions but sends users to the download page to install them. Do not add signing secrets to the current workflow and assume that this release will become signed: the build and update configuration must also be changed. Keep future certificates and passwords in **GitHub → Settings → Secrets and variables → Actions**; never put them in the repo or chat.
 
 ## Mac
 
@@ -8,20 +8,20 @@ The source is prepared for signed macOS and Windows releases. The v1.1.0 install
 2. Create a **Developer ID Application** certificate (not an Apple Development certificate), export it as a password-protected `.p12`, and add its base64 content as `MAC_CSC_LINK`.
 3. Add the export password as `MAC_CSC_KEY_PASSWORD`.
 4. Add `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` (an app-specific password, not your Apple ID password), and `APPLE_TEAM_ID`.
-5. The macOS job signs and notarizes a universal DMG and ZIP. The ZIP is the payload used by in-app updates.
+5. Restore Mac code signing and notarization in the build configuration and verify a signed, notarized universal DMG. A signed ZIP is also needed if in-app installation is enabled later.
 
 ## Windows
 
-1. Obtain a trusted code-signing certificate and export it as a password-protected `.pfx`.
-2. Add its base64 content as `WIN_CSC_LINK` and its password as `WIN_CSC_KEY_PASSWORD`.
-3. The Windows job produces a signed Setup EXE and update metadata. A new publisher may still get a SmartScreen warning until it builds reputation.
+1. Choose a trusted code-signing method compatible with GitHub Actions. Before buying, confirm whether the provider supplies an exportable `.pfx`, a hardware token, or a cloud-signing service; the build workflow differs for each.
+2. For an exportable `.pfx`, add its base64 content as `WIN_CSC_LINK` and its password as `WIN_CSC_KEY_PASSWORD`. For other methods, configure the matching signer instead.
+3. Restore Windows signing in the workflow and verify the Setup EXE. A new publisher may still get a SmartScreen warning until it builds reputation.
 
-## Publish a version
+## Publish an unsigned manual-download version
 
 1. Update `package.json` version, `public/release-notes.json`, and `RELEASE_NOTES.md` together.
 2. Push the source and wait for the Mac and Windows test jobs to pass.
-3. Create and push the matching tag, for example `v1.1.0`. The release workflow refuses a tag that does not match the app version or a build without signing credentials.
-4. After both signed builds complete, the workflow publishes the installers and update files to a GitHub Release. Verify the DMG, Setup EXE, `latest-mac.yml`, and `latest.yml` are present.
+3. Create and push the matching tag, for example `v1.1.0`. The release workflow refuses a tag that does not match the app version.
+4. After both builds complete, the workflow publishes the DMG and Setup EXE to a GitHub Release. Verify that both files download and that their displayed version is correct.
 5. Update the Windows and Mac buttons at `apps.consolish.com/stagebox.html` to the new release files.
 
-The existing v1.0.0 app has no update checker. Its users must install a newer signed release once; subsequent signed releases can appear in the app's What's New panel.
+The existing v1.0.0 app has no update checker. Its users must download and install v1.1.0 manually. This unsigned version can check for later releases, but it cannot install them automatically on Mac.

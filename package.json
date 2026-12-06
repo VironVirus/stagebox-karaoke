@@ -12,20 +12,12 @@
     "build:mac": "electron-builder --mac",
     "build:mac:universal": "electron-builder --mac --universal",
     "build:mac:all": "electron-builder --mac --universal",
-    "build:win": "electron-builder --win nsis portable --x64",
+    "build:win": "electron-builder --win nsis --x64",
     "build:win:zip": "electron-builder --win zip --x64",
     "build:all": "electron-builder --mac --win"
   },
   "build": {
     "appId": "com.stagebox.karaoke",
-    "forceCodeSigning": true,
-    "publish": [
-      {
-        "provider": "github",
-        "owner": "VironVirus",
-        "repo": "stagebox-karaoke"
-      }
-    ],
     "productName": "StageBox Karaoke",
     "copyright": "Copyright © 2026 StageBox Karaoke",
     "directories": {
@@ -43,16 +35,11 @@
     "mac": {
       "category": "public.app-category.music",
       "icon": "build/icon.icns",
-      "notarize": true,
+      "identity": null,
+      "notarize": false,
       "target": [
         {
           "target": "dmg",
-          "arch": [
-            "universal"
-          ]
-        },
-        {
-          "target": "zip",
           "arch": [
             "universal"
           ]
@@ -100,8 +87,5 @@
   "devDependencies": {
     "electron": "^45.5.0",
     "electron-builder": "^26.18.0"
-  },
-  "dependencies": {
-    "electron-updater": "^6.8.11"
   }
 }

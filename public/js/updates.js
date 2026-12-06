@@ -2,16 +2,14 @@ const desktop = window.stageboxDesktop;
 const modal = document.getElementById('modal-whats-new');
 const badge = document.getElementById('update-badge');
 const statusText = document.getElementById('update-status-text');
-const downloadButton = document.getElementById('btn-download-update');
-const installButton = document.getElementById('btn-install-update');
+const downloadButton = document.getElementById('btn-open-download-page');
 const checkButton = document.getElementById('btn-check-update');
 
 function showStatus(update) {
   statusText.textContent = update?.message || 'Ready to check for updates.';
   downloadButton.hidden = update?.status !== 'available';
-  installButton.hidden = update?.status !== 'downloaded';
-  checkButton.disabled = ['checking', 'downloading'].includes(update?.status);
-  badge.style.display = ['available', 'downloaded'].includes(update?.status) ? '' : 'none';
+  checkButton.disabled = update?.status === 'checking';
+  badge.style.display = update?.status === 'available' ? '' : 'none';
 }
 
 async function loadVersion() {
@@ -43,8 +41,7 @@ checkButton.addEventListener('click', async () => {
   statusText.textContent = 'Checking for a new version…';
   showStatus(await desktop.checkUpdate());
 });
-downloadButton.addEventListener('click', () => desktop?.downloadUpdate?.());
-installButton.addEventListener('click', () => desktop?.installUpdate?.());
+downloadButton.addEventListener('click', () => desktop?.openDownloadPage?.());
 desktop?.onUpdateStatus?.(showStatus);
 loadVersion();
 

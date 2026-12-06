@@ -17,14 +17,14 @@ import {
   shell,
 } from 'electron';
 import { createKaraokeServer } from '../server.js';
-import electronUpdater from 'electron-updater';
+import { getLatestRelease } from '../lib/release-check.js';
 import { readElectronClipboardPaths } from '../lib/clipboard-paths.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const APP_ROOT = path.resolve(__dirname, '..');
 const PRELOAD_PATH = path.join(__dirname, 'preload.cjs');
 const ICON_PATH = path.join(APP_ROOT, 'build', 'icon.png');
-const { autoUpdater } = electronUpdater;
+const DOWNLOAD_PAGE = 'https://apps.consolish.com/stagebox.html';
 
 // Allow automatic karaoke playback & remote-triggered play without user-gesture blocks
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
@@ -39,7 +39,7 @@ let remoteWindow = null;
 let tray = null;
 let trayState = { playing: false, title: '', singer: '', bgActive: false };
 let desktopPrefs = { globalMediaKeys: true, autoOpenTvOnExternal: true };
-let updateState = { status: 'idle', version: app.getVersion(), latestVersion: null, message: 'Ready to check for updates.', progress: 0 };
+let updateState = { status: 'idle', version: app.getVersion(), latestVersion: null, message: 'Ready to check for a new version.' };
 
 function setUpdateState(patch) {
   updateState = { ...updateState, ...patch };
@@ -48,42 +48,26 @@ function setUpdateState(patch) {
   }
 }
 
+async function checkForUpdates() {
+  setUpdateState({ status: 'checking', message: 'Checking for a new version…' });
+  try {
+    const result = await getLatestRelease(app.getVersion());
+    setUpdateState(result.available
+      ? { status: 'available', latestVersion: result.latestVersion, message: `Version ${result.latestVersion} is available. Download it from our website.` }
+      : { status: 'current', latestVersion: result.latestVersion, message: 'You have the latest version.' });
+  } catch (error) {
+    appendLog('ERROR', `Update check failed: ${error?.message || error}`);
+    setUpdateState({ status: 'error', message: 'Could not check for updates. Try again later, or open the download page.' });
+  }
+  return updateState;
+}
+
 function setupUpdates() {
-  if (!app.isPackaged || !['darwin', 'win32'].includes(process.platform)) {
+  if (!app.isPackaged) {
     setUpdateState({ status: 'development', message: 'Updates are checked in the installed desktop app.' });
     return;
   }
-  autoUpdater.autoDownload = false;
-  autoUpdater.autoInstallOnAppQuit = false;
-  autoUpdater.logger = {
-    info: (message) => appendLog('INFO', message),
-    warn: (message) => appendLog('WARN', message),
-    error: (message) => appendLog('ERROR', message),
-    debug: (message) => appendLog('DEBUG', message),
-  };
-  autoUpdater.on('checking-for-update', () => setUpdateState({ status: 'checking', message: 'Checking for a new version…' }));
-  autoUpdater.on('update-available', (info) => setUpdateState({
-    status: 'available', latestVersion: info.version, message: `Version ${info.version} is ready to download.`,
-  }));
-  autoUpdater.on('update-not-available', () => setUpdateState({
-    status: 'current', latestVersion: app.getVersion(), message: 'You have the latest version.',
-  }));
-  autoUpdater.on('download-progress', (progress) => setUpdateState({
-    status: 'downloading', progress: Math.round(progress.percent), message: `Downloading update… ${Math.round(progress.percent)}%`,
-  }));
-  autoUpdater.on('update-downloaded', (info) => setUpdateState({
-    status: 'downloaded', latestVersion: info.version, progress: 100, message: `Version ${info.version} is ready to install. Save your work first.`,
-  }));
-  autoUpdater.on('error', (error) => {
-    appendLog('ERROR', `Update check failed: ${error?.message || error}`);
-    setUpdateState({ status: 'error', message: 'Could not check for updates. Try again later.' });
-  });
-  setTimeout(() => {
-    autoUpdater.checkForUpdates().catch((error) => {
-      appendLog('ERROR', `Update check failed: ${error?.message || error}`);
-      setUpdateState({ status: 'error', message: 'Could not check for updates. Try again later.' });
-    });
-  }, 10000);
+  setTimeout(() => { void checkForUpdates(); }, 10000);
 }
 
 function appendLog(level, msg) {
@@ -567,25 +551,10 @@ function registerIpcHandlers() {
   }));
   ipcMain.handle('desktop:check-update', async () => {
     if (!app.isPackaged) return updateState;
-    try { await autoUpdater.checkForUpdates(); }
-    catch (error) {
-      appendLog('ERROR', `Update check failed: ${error?.message || error}`);
-      setUpdateState({ status: 'error', message: 'Could not check for updates. Try again later.' });
-    }
-    return updateState;
+    return checkForUpdates();
   });
-  ipcMain.handle('desktop:download-update', async () => {
-    if (updateState.status !== 'available') return updateState;
-    try { await autoUpdater.downloadUpdate(); }
-    catch (error) {
-      appendLog('ERROR', `Update download failed: ${error?.message || error}`);
-      setUpdateState({ status: 'error', message: 'Could not download the update. Try again later.' });
-    }
-    return updateState;
-  });
-  ipcMain.handle('desktop:install-update', () => {
-    if (updateState.status !== 'downloaded') return false;
-    autoUpdater.quitAndInstall(false, true);
+  ipcMain.handle('desktop:open-download-page', async () => {
+    await shell.openExternal(DOWNLOAD_PAGE);
     return true;
   });
   ipcMain.handle('desktop:pick-media-files', async () => {
