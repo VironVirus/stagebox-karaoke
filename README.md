@@ -4,6 +4,10 @@ A **100% local, zero-subscription desktop karaoke app** for **macOS** and **Wind
 
 ## Desktop Installers (`dist/`)
 
+### Free download page
+
+The `website-download/` folder contains a Hostinger page with a recommended download button for the visitor's computer and separate Windows and Mac choices. Downloads are open and free; no password or payment is required. The source repository can remain private because the page fetches release files using a read-only GitHub token stored only on Hostinger. See [`website-download/HOSTINGER_SETUP.md`](website-download/HOSTINGER_SETUP.md) before publishing it.
+
 After running the build scripts, ready-to-install desktop packages are created in `dist/`:
 
 - **macOS (Apple Silicon):**

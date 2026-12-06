@@ -1,10 +1,9 @@
 <?php
 /**
- * StageBox Karaoke — Password-Protected Download Portal for Hostinger
+ * StageBox Karaoke — Free Download Page for Hostinger
  *
- * Keeps your GitHub repository & installers 100% private.
- * Verifies the download password server-side, then exchanges your server-only
- * GitHub token for a short-lived signed CDN download link when a visitor clicks Download.
+ * Lets anyone download the desktop installers while keeping the source repository private.
+ * The GitHub token stays on the server and is exchanged for a short-lived asset link.
  */
 declare(strict_types=1);
 
@@ -18,14 +17,13 @@ $configPath = __DIR__ . '/config.php';
 if (!is_file($configPath)) {
     http_response_code(503);
     echo '<!doctype html><html><body style="font-family:system-ui;background:#07080d;color:#f6f7fb;padding:40px">';
-    echo '<h2>StageBox Download Portal Not Configured Yet</h2>';
-    echo '<p>Rename <code>config.example.php</code> to <code>config.php</code> on Hostinger and add your <code>DOWNLOAD_PASSWORD</code> and read-only <code>GITHUB_TOKEN</code>.</p>';
+    echo '<h2>StageBox Downloads Are Being Set Up</h2>';
+    echo '<p>The site owner needs to add <code>config.php</code> with a read-only GitHub token.</p>';
     echo '</body></html>';
     exit;
 }
 
 $cfg = require $configPath;
-$password    = (string)($cfg['DOWNLOAD_PASSWORD'] ?? '');
 $repo        = (string)($cfg['GITHUB_REPO'] ?? '');
 $releaseTag  = (string)($cfg['RELEASE_TAG'] ?? 'latest');
 $githubToken = (string)($cfg['GITHUB_TOKEN'] ?? '');
@@ -108,7 +106,7 @@ function fetchReleaseAssets(string $repo, string $tag, string $token): array {
 
     $rel = githubApiJson($endpoint, $token);
     if (!$rel) {
-        return ['error' => 'Could not fetch release from GitHub. Double-check GITHUB_TOKEN and GITHUB_REPO in config.php.', 'assets' => []];
+        return ['error' => 'Downloads are temporarily unavailable. Please try again later.', 'assets' => []];
     }
 
     $assets = [];
@@ -131,6 +129,11 @@ function fetchReleaseAssets(string $repo, string $tag, string $token): array {
             $badge = 'WINDOWS x64';
             $desc  = 'Unzip and double-click "Install StageBox Karaoke.bat" or "StageBox Karaoke.exe".';
         }
+        $platform = null;
+        if (stripos($name, 'universal.dmg') !== false) $platform = 'mac';
+        elseif (stripos($name, 'arm64.dmg') !== false) $platform = 'mac-arm';
+        elseif (stripos($name, 'win.zip') !== false || stripos($name, '.exe') !== false) $platform = 'windows';
+        if ($platform === null) continue;
         $assets[] = [
             'id' => (int)($a['id'] ?? 0),
             'name' => $name,
@@ -138,6 +141,7 @@ function fetchReleaseAssets(string $repo, string $tag, string $token): array {
             'label' => $label,
             'badge' => $badge,
             'desc' => $desc,
+            'platform' => $platform,
         ];
     }
 
@@ -152,51 +156,13 @@ function fetchReleaseAssets(string $repo, string $tag, string $token): array {
     return $result;
 }
 
-// Handle logout / lock
-if (isset($_GET['lock'])) {
-    unset($_SESSION['sb_unlocked']);
-    header('Location: ' . strtok($_SERVER['REQUEST_URI'], '?'));
-    exit;
-}
+$releaseData = fetchReleaseAssets($repo, $releaseTag, $githubToken);
 
-// Handle password submission with rate limiting (5 tries -> 60s lockout)
-$errorMsg = '';
-$lockedUntil = (int)($_SESSION['sb_locked_until'] ?? 0);
-
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['password'])) {
-    if ($lockedUntil > time()) {
-        $wait = $lockedUntil - time();
-        $errorMsg = "Too many wrong attempts. Please wait {$wait} seconds and try again.";
-    } else {
-        $submitted = (string)($_POST['password'] ?? '');
-        if ($password !== '' && hash_equals($password, $submitted)) {
-            $_SESSION['sb_unlocked'] = true;
-            $_SESSION['sb_fail_count'] = 0;
-            $_SESSION['sb_locked_until'] = 0;
-            header('Location: ' . strtok($_SERVER['REQUEST_URI'], '?'));
-            exit;
-        }
-        $fails = (int)($_SESSION['sb_fail_count'] ?? 0) + 1;
-        $_SESSION['sb_fail_count'] = $fails;
-        if ($fails >= 5) {
-            $_SESSION['sb_locked_until'] = time() + 60;
-            $_SESSION['sb_fail_count'] = 0;
-            $errorMsg = 'Too many wrong attempts. Locked for 60 seconds.';
-        } else {
-            $left = 5 - $fails;
-            $errorMsg = "Incorrect password ({$left} attempt" . ($left === 1 ? '' : 's') . ' remaining).';
-        }
-    }
-}
-
-$isUnlocked = !empty($_SESSION['sb_unlocked']);
-
-// Handle authenticated download request (?dl=<asset_id>)
-if ($isUnlocked && isset($_GET['dl'])) {
+// Only allow downloads that are in the currently selected release.
+if (isset($_GET['dl'])) {
     $assetId = (int)$_GET['dl'];
-    $release = fetchReleaseAssets($repo, $releaseTag, $githubToken);
     $allowed = false;
-    foreach ($release['assets'] as $a) {
+    foreach ($releaseData['assets'] as $a) {
         if ($a['id'] === $assetId) {
             $allowed = true;
             break;
@@ -209,14 +175,19 @@ if ($isUnlocked && isset($_GET['dl'])) {
     $signedUrl = getSignedAssetUrl($repo, $assetId, $githubToken);
     if (!$signedUrl) {
         http_response_code(502);
-        exit('Could not generate secure download link from GitHub. Please refresh and try again.');
+        exit('Download is temporarily unavailable. Please refresh and try again.');
     }
     header('Cache-Control: no-store');
     header('Location: ' . $signedUrl, true, 302);
     exit;
 }
 
-$releaseData = $isUnlocked ? fetchReleaseAssets($repo, $releaseTag, $githubToken) : null;
+$downloads = [];
+foreach ($releaseData['assets'] as $asset) {
+    $downloads[$asset['platform']] = $asset;
+}
+$macDownload = $downloads['mac'] ?? $downloads['mac-arm'] ?? null;
+$windowsDownload = $downloads['windows'] ?? null;
 ?>
 <!doctype html>
 <html lang="en">
@@ -276,19 +247,6 @@ $releaseData = $isUnlocked ? fetchReleaseAssets($repo, $releaseTag, $githubToken
     }
     h1 { margin: 0; font-size: 22px; letter-spacing: -0.02em; }
     .sub { margin: 3px 0 0; font-size: 13.5px; color: var(--muted); }
-    .field { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
-    label { font-size: 12.5px; font-weight: 600; color: var(--muted); }
-    input[type="password"] {
-      height: 44px;
-      padding: 0 14px;
-      border-radius: 12px;
-      background: rgba(0, 0, 0, 0.38);
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      color: #fff;
-      font-size: 15px;
-      outline: none;
-    }
-    input[type="password"]:focus { border-color: var(--cyan); }
     .btn {
       display: inline-flex;
       align-items: center;
@@ -305,15 +263,14 @@ $releaseData = $isUnlocked ? fetchReleaseAssets($repo, $releaseTag, $githubToken
       transition: transform 0.14s ease, box-shadow 0.14s ease;
     }
     .btn-primary {
-      width: 100%;
       background: linear-gradient(135deg, #ff2e63, #ff4b7b);
       color: #fff;
       box-shadow: 0 6px 20px rgba(255, 46, 99, 0.35);
     }
     .btn-primary:hover { transform: translateY(-1px); }
     .btn-dl {
-      height: 36px;
-      padding: 0 14px;
+      min-height: 44px;
+      padding: 0 16px;
       font-size: 13px;
       background: rgba(8, 217, 214, 0.16);
       border: 1px solid rgba(8, 217, 214, 0.38);
@@ -330,7 +287,10 @@ $releaseData = $isUnlocked ? fetchReleaseAssets($repo, $releaseTag, $githubToken
       font-size: 13px;
       margin-bottom: 14px;
     }
-    .assets { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; }
+    .lead { color: var(--muted); font-size: 14px; line-height: 1.55; margin: 0 0 18px; }
+    .recommended { display: block; width: 100%; text-align: center; margin-bottom: 10px; }
+    .recommend-note { min-height: 22px; color: var(--muted); font-size: 12px; margin: 0 0 18px; text-align: center; }
+    .assets { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
     .asset {
       display: flex;
       align-items: center;
@@ -355,6 +315,9 @@ $releaseData = $isUnlocked ? fetchReleaseAssets($repo, $releaseTag, $githubToken
     }
     .asset-title { font-size: 14.5px; font-weight: 700; }
     .asset-desc { font-size: 12px; color: var(--muted); margin-top: 3px; line-height: 1.4; }
+    .asset-info { min-width: 0; }
+    .install-note { margin-top: 18px; color: var(--muted); font-size: 12px; line-height: 1.55; }
+    .install-note strong { color: var(--text); }
     .footer-row {
       margin-top: 20px;
       padding-top: 14px;
@@ -366,6 +329,12 @@ $releaseData = $isUnlocked ? fetchReleaseAssets($repo, $releaseTag, $githubToken
       color: var(--muted);
     }
     .footer-row a { color: var(--cyan); text-decoration: none; }
+    @media (max-width: 520px) {
+      .card { padding: 24px 18px; }
+      .asset { align-items: stretch; flex-direction: column; }
+      .btn-dl { width: 100%; }
+      .footer-row { gap: 12px; flex-wrap: wrap; }
+    }
   </style>
 </head>
 <body>
@@ -384,48 +353,55 @@ $releaseData = $isUnlocked ? fetchReleaseAssets($repo, $releaseTag, $githubToken
       </div>
     </div>
 
-    <?php if (!$isUnlocked): ?>
-      <?php if ($errorMsg !== ''): ?>
-        <div class="error"><?= h($errorMsg) ?></div>
-      <?php endif; ?>
-
-      <form method="post" autocomplete="off">
-        <div class="field">
-          <label for="pw">Enter Download Password</label>
-          <input id="pw" name="password" type="password" required autofocus placeholder="Password required to unlock installers" />
-        </div>
-        <button type="submit" class="btn btn-primary">Unlock Downloads</button>
-      </form>
-      <div class="footer-row">
-        <span>Protected Release &bull; Private Access</span>
-        <span>macOS &amp; Windows</span>
-      </div>
+    <p class="lead">Download StageBox Karaoke for your computer. It is free to use, with no account or payment needed.</p>
+    <?php if (!empty($releaseData['error'])): ?>
+      <div class="error"><?= h($releaseData['error']) ?></div>
+    <?php elseif (!$macDownload && !$windowsDownload): ?>
+      <div class="error">Installers are being prepared. Please check back soon.</div>
     <?php else: ?>
-      <?php if (!empty($releaseData['error'])): ?>
-        <div class="error"><?= h($releaseData['error']) ?></div>
-      <?php else: ?>
-        <div style="font-size:13px;color:var(--muted)">
-          Unlocked <strong style="color:#fff"><?= h($releaseData['releaseName']) ?></strong>
-          (<code><?= h($releaseData['tag']) ?></code>) — choose your platform below:
-        </div>
-        <div class="assets">
-          <?php foreach ($releaseData['assets'] as $a): ?>
-            <div class="asset">
-              <div>
-                <span class="badge"><?= h($a['badge']) ?></span>
-                <div class="asset-title"><?= h($a['label']) ?></div>
-                <div class="asset-desc"><?= h($a['desc']) ?> &bull; <?= h(formatBytes($a['size'])) ?></div>
-              </div>
-              <a class="btn btn-dl" href="?dl=<?= (int)$a['id'] ?>">Download</a>
+      <a class="btn btn-primary recommended" id="recommendedDownload" hidden>Download StageBox Karaoke</a>
+      <p class="recommend-note" id="recommendNote">Choose your computer below.</p>
+      <div class="assets" aria-label="Choose your computer">
+        <?php if ($windowsDownload): ?>
+          <div class="asset">
+            <div class="asset-info">
+              <span class="badge">WINDOWS</span>
+              <div class="asset-title">Windows 10 or 11</div>
+              <div class="asset-desc">64-bit PC &bull; <?= h(formatBytes($windowsDownload['size'])) ?> &bull; Unzip, then run the included installer.</div>
             </div>
-          <?php endforeach; ?>
-        </div>
-      <?php endif; ?>
+            <a class="btn btn-dl" data-platform="windows" href="?dl=<?= (int)$windowsDownload['id'] ?>" aria-label="Download StageBox Karaoke for Windows">Download for Windows</a>
+          </div>
+        <?php endif; ?>
+        <?php if ($macDownload): ?>
+          <div class="asset">
+            <div class="asset-info">
+              <span class="badge">MAC</span>
+              <div class="asset-title">MacBook or Mac desktop</div>
+              <div class="asset-desc"><?= ($macDownload['platform'] === 'mac') ? 'Apple Silicon and Intel' : 'Apple Silicon (M-series)' ?> &bull; <?= h(formatBytes($macDownload['size'])) ?> &bull; Open the DMG and drag the app to Applications.</div>
+            </div>
+            <a class="btn btn-dl" data-platform="mac" href="?dl=<?= (int)$macDownload['id'] ?>" aria-label="Download StageBox Karaoke for Mac">Download for Mac</a>
+          </div>
+        <?php endif; ?>
+      </div>
+      <p class="install-note"><strong>First launch:</strong> These installers are not code signed yet, so your computer may ask you to confirm that you want to open the app.</p>
       <div class="footer-row">
-        <span>100% Local &bull; No Subscription Required</span>
-        <a href="?lock=1">Lock Page</a>
+        <span>Free download &bull; <?= h($releaseData['tag']) ?></span>
+        <span>Windows &amp; Mac</span>
       </div>
     <?php endif; ?>
   </div>
+  <script>
+    const platform = navigator.userAgentData?.platform || navigator.platform || navigator.userAgent || '';
+    const choice = /mac/i.test(platform) ? 'mac' : /win/i.test(platform) ? 'windows' : '';
+    const matchingLink = choice ? document.querySelector(`[data-platform="${choice}"]`) : null;
+    const recommended = document.getElementById('recommendedDownload');
+    const note = document.getElementById('recommendNote');
+    if (matchingLink && recommended) {
+      recommended.href = matchingLink.href;
+      recommended.textContent = `Download for ${choice === 'mac' ? 'Mac' : 'Windows'}`;
+      recommended.hidden = false;
+      note.textContent = 'Recommended for this computer. You can choose another version below.';
+    }
+  </script>
 </body>
 </html>
