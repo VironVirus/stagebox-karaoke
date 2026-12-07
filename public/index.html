@@ -25,6 +25,7 @@
         </div>
 
         <div class="topbar-actions">
+          <button id="btn-show-check" class="btn btn-cyan" type="button" title="Check songs, sound, TV, and phones before the show">Show Check</button>
           <button id="btn-whats-new" class="btn btn-secondary" type="button" title="Version, updates, and getting started">What's New <span id="update-badge" class="mini-pill" style="display:none">New</span></button>
           <button id="btn-youtube" class="btn btn-yt" title="Download a YouTube karaoke video or audio directly into your Desktop StageBox Karaoke folder">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
@@ -85,6 +86,7 @@
               <line x1="12" y1="17" x2="12.01" y2="17" />
             </svg>
           </button>
+          <button id="btn-more-tools" class="btn btn-secondary" type="button" aria-expanded="false" title="Show more tools and settings">More</button>
         </div>
       </header>
 
@@ -700,12 +702,12 @@
             <div class="remote-connect-grid">
               <div class="qr-card">
                 <div id="remote-qr-box" class="qr-box">Loading QR…</div>
-                <span style="font-size: 11px; color: var(--text-secondary)">Scan for Remote Control</span>
+                <span style="font-size: 11px; color: var(--text-secondary)">Scan for Guest Songbook</span>
               </div>
 
               <div class="remote-links-col">
                 <div class="link-field">
-                  <label>Full Remote Control &amp; Playlist Organizer</label>
+                  <label>DJ control link — share only with trusted helpers</label>
                   <div class="copy-row">
                     <input id="remote-url-input" type="text" readonly value="Loading..." />
                     <button id="btn-copy-remote" class="btn btn-secondary btn-sm">Copy</button>
@@ -714,7 +716,7 @@
                 </div>
 
                 <div class="link-field">
-                  <label>View-Only Songbook &amp; Playlists (For Guests)</label>
+                  <label>Guest songbook link — safe to share</label>
                   <div class="copy-row">
                     <input id="view-url-input" type="text" readonly value="Loading..." />
                     <button id="btn-copy-view" class="btn btn-secondary btn-sm">Copy</button>
@@ -722,13 +724,14 @@
                 </div>
 
                 <div class="link-field">
-                  <label>Optional Host PIN (Protects Remote Controls)</label>
+                  <label>Host PIN (Protects DJ Controls)</label>
                   <div class="copy-row">
-                    <input id="remote-pin-input" type="text" inputmode="numeric" maxlength="12" placeholder="No PIN (open on Wi-Fi)" />
+                    <input id="remote-pin-input" type="text" inputmode="numeric" maxlength="12" placeholder="Set a PIN before sharing DJ controls" />
                     <button id="btn-save-pin" class="btn btn-primary btn-sm">Save PIN</button>
                     <button id="btn-clear-pin" class="btn btn-ghost btn-sm">Clear</button>
                   </div>
                 </div>
+                <p id="remote-security-status" class="security-note" role="status"></p>
 
                 <label class="toggle-row" style="margin-top: 2px">
                   <div>
@@ -1209,7 +1212,7 @@
               <li><strong>Add songs:</strong> Click Import MP4 / MP3 or Link Folder.</li>
               <li><strong>Show the stage:</strong> Connect a TV, then click HDMI TV. If it appears on the wrong screen, check your display settings.</li>
               <li><strong>Use a phone:</strong> Click Remote and scan the QR code while both devices are on the same Wi-Fi.</li>
-              <li><strong>Use a microphone:</strong> Turn it on in Remote settings and allow microphone access when your computer asks.</li>
+              <li><strong>Use a microphone:</strong> Click Mic Off below the stage and allow microphone access when your computer asks.</li>
             </ol>
           </div>
           <div class="settings-box">
@@ -1218,14 +1221,38 @@
           </div>
           <div class="settings-box">
             <div class="settings-box-head"><div><h4>App updates</h4><p id="update-status-text" role="status" aria-live="polite">Checking version…</p></div></div>
+            <p id="latest-version-label" class="update-help"></p>
             <div class="update-actions">
               <button id="btn-check-update" class="btn btn-secondary btn-sm" type="button">Check now</button>
               <button id="btn-open-download-page" class="btn btn-cyan btn-sm" type="button" hidden>Open download page</button>
             </div>
             <p class="update-help">Updates are installed manually. Close StageBox before installing a new version. Your songs and playlists are stored separately from the app. <a href="https://apps.consolish.com/stagebox.html" target="_blank" rel="noopener noreferrer">Open the download page</a>.</p>
           </div>
+          <div class="settings-box">
+            <h4>Install or update help</h4>
+            <p class="update-help">Download only from the official StageBox page above. The current installers are unsigned, so your computer may ask for an extra confirmation.</p>
+            <details><summary>On a Mac</summary><ol class="onboarding-list"><li>Open the downloaded DMG and drag StageBox Karaoke into Applications.</li><li>Open it from Applications. If macOS blocks it, go to System Settings → Privacy &amp; Security and choose Open Anyway for StageBox Karaoke.</li><li>For an update, quit StageBox first, then replace the app in Applications. Your songs and playlists remain in their separate data folder.</li></ol></details>
+            <details><summary>On Windows</summary><ol class="onboarding-list"><li>Open the downloaded Setup file and follow the installer.</li><li>If Windows shows a warning, first confirm the file came from the official download page, then select More info → Run anyway if available.</li><li>For an update, close StageBox and run the new Setup file. Your songs and playlists remain separate.</li></ol></details>
+          </div>
         </div>
         <div class="modal-footer"><button class="btn btn-primary" type="button" data-close-modal="modal-whats-new">Done</button></div>
+      </div>
+    </div>
+
+    <div id="modal-show-check" class="modal-backdrop">
+      <div class="modal-card" style="width:min(640px,95vw)">
+        <div class="modal-header"><h3>Ready for the show?</h3><button class="btn btn-ghost btn-icon" type="button" data-close-modal="modal-show-check" aria-label="Close">&times;</button></div>
+        <div class="modal-body">
+          <p class="show-check-intro">Check these before guests arrive. This check will not start or change your queue.</p>
+          <div id="show-check-results" class="show-check-results" role="status" aria-live="polite">Checking…</div>
+          <div class="update-actions">
+            <button id="btn-test-sound" class="btn btn-secondary btn-sm" type="button">Play test sound</button>
+            <button id="btn-test-mic" class="btn btn-secondary btn-sm" type="button">Test microphone</button>
+            <button id="btn-refresh-show-check" class="btn btn-cyan btn-sm" type="button">Check again</button>
+          </div>
+          <p id="show-check-device-result" class="update-help" role="status"></p>
+        </div>
+        <div class="modal-footer"><button class="btn btn-primary" type="button" data-close-modal="modal-show-check">Done</button></div>
       </div>
     </div>
 

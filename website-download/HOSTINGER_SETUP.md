@@ -9,4 +9,4 @@ The repository and its release files are public. Visitors can download the Windo
 5. Open `https://yourdomain.com/karaoke/` and check both download buttons.
 6. Add a button on your main website linking to that address.
 
-The current buttons download the files from release `v1.1.0`. When you publish another release, update the two release URLs and version label in `index.php` to match its file names.
+The current buttons download the files from release `v1.2.0`. When you publish another release, update the two release URLs and version label in `index.php` to match its file names.

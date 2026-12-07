@@ -493,6 +493,26 @@ export async function createKaraokeServer({
         });
       }
 
+      if (pathname === '/api/show-check' && req.method === 'GET') {
+        if (!localClient) return sendJson(res, 403, { error: 'Show check is host-only' });
+        const missing = [];
+        for (const item of store.state.queue) {
+          const track = store.state.tracks[item.trackId];
+          const exists = track?.path && await fsp.stat(track.path).then((st) => st.isFile()).catch(() => false);
+          if (!exists) {
+            missing.push({ queueId: item.queueId, trackId: item.trackId, title: track?.title || 'Unknown song', singer: item.singer || '' });
+          }
+        }
+        return sendJson(res, 200, {
+          queueCount: store.state.queue.length,
+          missing,
+          linkedFolders: store.state.folders.length,
+          remotePinSet: Boolean(store.state.settings.remotePin),
+          remoteDownloadsAllowed: store.state.settings.allowRemoteDownloads !== false,
+          lanAddresses: getLocalLanIps(),
+        });
+      }
+
       if (pathname === '/api/network' && req.method === 'GET') {
         const addr = server.address();
         const port = typeof addr === 'object' && addr ? addr.port : Number(process.env.PORT) || 3456;
@@ -705,6 +725,7 @@ export async function createKaraokeServer({
 
       // --- HOST LIVE PLAYBACK HEARTBEAT & REMOTE COMMANDS ---
       if (pathname === '/api/playback/status' && req.method === 'POST') {
+        if (!localClient) return sendJson(res, 403, { error: 'Playback status is host-only' });
         const body = await readJsonBody(req);
         livePlayback = {
           ...livePlayback,
@@ -1072,6 +1093,19 @@ export async function createKaraokeServer({
       }
 
       // --- MEDIA & COVER STREAMING ---
+      const relinkMatch = pathname.match(/^\/api\/tracks\/([a-zA-Z0-9_-]+)\/relink$/);
+      if (relinkMatch && req.method === 'POST') {
+        if (!localClient) return sendJson(res, 403, { error: 'Relinking songs is host-only' });
+        if (!store.state.tracks[relinkMatch[1]]) return sendJson(res, 404, { error: 'Song not found' });
+        const body = await readJsonBody(req);
+        const replacement = await inspectMediaFile(String(body.path || ''), null).catch(() => null);
+        if (!replacement) return sendJson(res, 400, { error: 'Choose an existing MP4 or MP3 file' });
+        const track = store.relinkTrack(relinkMatch[1], replacement);
+        await store.save();
+        broadcastState();
+        return sendJson(res, 200, { ok: true, track, state: store.getPublicState({ includePin: true }) });
+      }
+
       const mediaMatch = pathname.match(/^\/api\/media\/([a-zA-Z0-9_-]+)$/);
       if (mediaMatch && (req.method === 'GET' || req.method === 'HEAD')) {
         const track = store.state.tracks[mediaMatch[1]];
@@ -1378,6 +1412,7 @@ export async function createKaraokeServer({
 
       // --- HISTORY & SETTINGS ---
       if (pathname === '/api/history' && req.method === 'POST') {
+        if (!localClient) return sendJson(res, 403, { error: 'History is host-only' });
         const body = await readJsonBody(req);
         store.addHistory(body);
         await store.save();

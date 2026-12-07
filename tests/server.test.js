@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createKaraokeServer } from '../server.js';
+import { KaraokeStore } from '../lib/store.js';
 import { parseId3Buffer } from '../lib/id3.js';
 import { parseFilenameMetadata } from '../lib/media.js';
 import { generateQrMatrix, generateQrSvg } from '../lib/qr.js';
@@ -130,6 +131,81 @@ describe('Filename & ID3 & Lyrics Parsers', () => {
     assert.equal(plain.isTimed, false);
     assert.equal(plain.lines.length, 3);
     assert.equal(getActiveLyricIndex(plain, 50, 100), 1);
+  });
+});
+
+describe('Show recovery', () => {
+  it('keeps missing queued songs and recovers the last good saved state', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'stagebox-recovery-'));
+    try {
+      const store = new KaraokeStore(root);
+      await store.init();
+      const folder = path.join(root, 'songs');
+      const first = { id: 'first', path: path.join(folder, 'first.mp3'), sourceFolder: folder, title: 'First' };
+      const unused = { id: 'unused', path: path.join(folder, 'unused.mp3'), sourceFolder: folder, title: 'Unused' };
+      store.addFolder(folder, [first, unused]);
+      store.state.queue.push({ queueId: 'q1', trackId: 'first', singer: 'DJ' });
+      await store.save();
+      store.updateSettings({ partyTitle: 'Recovery test' });
+      await store.save();
+      store.addFolder(folder, []);
+      assert.equal(store.state.tracks.first.available, false);
+      assert.equal(store.state.tracks.unused, undefined);
+      assert.equal(store.state.queue[0].trackId, 'first');
+      store.relinkTrack('first', { id: 'replacement', path: path.join(root, 'replacement.mp3'), title: 'Replacement' });
+      assert.equal(store.state.queue[0].trackId, 'replacement');
+      assert.equal(store.state.tracks.replacement.available, true);
+      await fs.writeFile(store.stateFile, '{broken json');
+      const restored = new KaraokeStore(root);
+      await restored.init();
+      assert.equal(restored.state.queue[0].trackId, 'first');
+      assert.equal(restored.state.tracks.first.title, 'First');
+      const savedRaw = await fs.readFile(restored.stateFile, 'utf8');
+      assert.doesNotThrow(() => JSON.parse(savedRaw));
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('Pre-show API', () => {
+  it('reports missing queue files and restores them through relinking', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'stagebox-show-check-'));
+    const songs = path.join(root, 'songs');
+    const original = path.join(songs, 'Original.mp3');
+    const replacement = path.join(root, 'Replacement.mp3');
+    await fs.mkdir(songs);
+    await fs.writeFile(original, Buffer.from('test media'));
+    await fs.writeFile(replacement, Buffer.from('replacement media'));
+    const created = await createKaraokeServer({ dataDir: path.join(root, 'data'), defaultFolderDir: path.join(root, 'desktop') });
+    const testServer = created.server;
+    await new Promise((resolve) => testServer.listen(0, '127.0.0.1', resolve));
+    const url = `http://127.0.0.1:${testServer.address().port}`;
+    try {
+      const linked = await fetch(`${url}/api/folders`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: songs }),
+      }).then((response) => response.json());
+      const trackId = linked.tracks[0].id;
+      await fetch(`${url}/api/queue`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ queue: [{ queueId: 'show-q1', trackId, singer: 'Tester' }] }),
+      });
+      await fs.unlink(original);
+      let check = await fetch(`${url}/api/show-check`).then((response) => response.json());
+      assert.equal(check.queueCount, 1);
+      assert.equal(check.missing[0].trackId, trackId);
+      const relinked = await fetch(`${url}/api/tracks/${trackId}/relink`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: replacement }),
+      }).then((response) => response.json());
+      assert.equal(relinked.ok, true);
+      assert.equal(relinked.state.queue[0].trackId, relinked.track.id);
+      check = await fetch(`${url}/api/show-check`).then((response) => response.json());
+      assert.equal(check.missing.length, 0);
+    } finally {
+      await new Promise((resolve) => testServer.close(resolve));
+      await fs.rm(root, { recursive: true, force: true });
+    }
   });
 });
 

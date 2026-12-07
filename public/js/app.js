@@ -977,6 +977,14 @@ function syncSettingsUi() {
   if (typeof state.settings.remotePin === 'string' && document.activeElement !== el.remotePinInput) {
     el.remotePinInput.value = state.settings.remotePin;
   }
+  const securityNote = document.getElementById('remote-security-status');
+  if (securityNote) {
+    const protectedControls = Boolean(state.settings.remotePin);
+    securityNote.textContent = protectedControls
+      ? 'DJ controls are protected by the PIN above. The QR code opens the guest songbook; guests can only request songs for your approval.'
+      : 'DJ controls are open to anyone on this Wi-Fi. Set a PIN before sharing the DJ control link.';
+    securityNote.classList.toggle('warning', !protectedControls);
+  }
   const volPct = Math.round((state.settings.volume ?? 0.9) * 100);
   el.volumeSlider.value = String(volPct);
   audioEngine.setVolume(state.settings.volume ?? 0.9);
@@ -1080,6 +1088,128 @@ async function init() {
     renderAll();
   }
 }
+
+const moreToolsButton = document.getElementById('btn-more-tools');
+moreToolsButton?.addEventListener('click', () => {
+  const expanded = document.body.classList.toggle('show-advanced');
+  moreToolsButton.setAttribute('aria-expanded', String(expanded));
+  moreToolsButton.textContent = expanded ? 'Less' : (moreToolsButton.dataset.updateAvailable === 'true' ? 'More • Update' : 'More');
+});
+
+async function runShowCheck() {
+  const box = document.getElementById('show-check-results');
+  box.textContent = 'Checking songs, TV, and phone access…';
+  try {
+    const [check, displays] = await Promise.all([
+      api('/api/show-check'),
+      window.stageboxDesktop?.getDisplays ? window.stageboxDesktop.getDisplays().catch(() => null) : Promise.resolve(null),
+    ]);
+    const items = [
+      { ok: check.queueCount > 0 && check.missing.length === 0,
+        title: 'Songs',
+        detail: check.queueCount === 0 ? 'No songs in the queue yet.' : `${check.queueCount} queued; ${check.missing.length} missing.` },
+      { ok: displays ? displays.hasExternal : null,
+        title: 'TV',
+        detail: displays ? (displays.hasExternal ? 'External screen found. Open HDMI TV to confirm the picture.' : 'No separate TV found. Connect it and choose Extend Display.') : 'Open HDMI TV and confirm the stage appears on the right screen.' },
+      { ok: check.lanAddresses.length > 0 && check.remotePinSet,
+        title: 'Phones',
+        detail: !check.lanAddresses.length ? 'Connect this computer and phones to the same Wi-Fi.' : check.remotePinSet ? 'Wi-Fi address found and DJ controls are PIN-protected.' : 'Wi-Fi found, but DJ controls need a PIN.' },
+      { ok: null, title: 'Sound & microphone', detail: 'Use the test buttons below, then confirm you hear sound through the venue speakers.' },
+    ];
+    box.innerHTML = items.map((item) => `<div class="show-check-item"><span class="show-check-icon ${item.ok === true ? 'good' : item.ok === false ? 'bad' : 'note'}">${item.ok === true ? '✓' : item.ok === false ? '!' : '•'}</span><div><strong>${item.title}</strong><p>${escapeHtml(item.detail)}</p></div></div>`).join('');
+    if (check.missing.length) {
+      const missing = document.createElement('div');
+      missing.className = 'show-check-missing';
+      const heading = document.createElement('strong');
+      heading.textContent = 'Missing songs — find the file again, restore it to its old folder, or remove it from the queue:';
+      missing.appendChild(heading);
+      for (const song of check.missing) {
+        const row = document.createElement('div');
+        row.className = 'show-check-missing-row';
+        const label = document.createElement('span');
+        label.textContent = song.singer ? `${song.title} — ${song.singer}` : song.title;
+        const actions = document.createElement('div');
+        actions.className = 'show-check-missing-actions';
+        if (window.stageboxDesktop?.pickMediaFiles) {
+          const findButton = document.createElement('button');
+          findButton.type = 'button';
+          findButton.className = 'btn btn-cyan btn-sm';
+          findButton.textContent = 'Find file';
+          findButton.addEventListener('click', async () => {
+            const paths = await window.stageboxDesktop.pickMediaFiles();
+            if (!paths?.length) return;
+            try {
+              const response = await api(`/api/tracks/${encodeURIComponent(song.trackId)}/relink`, {
+                method: 'POST', body: JSON.stringify({ path: paths[0] }),
+              });
+              applyServerState(response.state);
+              runShowCheck();
+              toast('Song file found and queue restored.', 'accent');
+            } catch (error) {
+              toast(error.message || 'Could not use that file.', 'error');
+            }
+          });
+          actions.appendChild(findButton);
+        }
+        const removeButton = document.createElement('button');
+        removeButton.type = 'button';
+        removeButton.className = 'btn btn-secondary btn-sm';
+        removeButton.textContent = 'Remove';
+        removeButton.addEventListener('click', async () => {
+          try {
+            clearTimeout(queueSaveTimer);
+            const response = await api(`/api/queue/${encodeURIComponent(song.queueId)}`, { method: 'DELETE' });
+            state.queue = response.queue;
+            renderQueue();
+            runShowCheck();
+          } catch (error) {
+            toast(error.message || 'Could not remove the song.', 'error');
+          }
+        });
+        actions.appendChild(removeButton);
+        row.append(label, actions);
+        missing.appendChild(row);
+      }
+      box.appendChild(missing);
+    }
+  } catch (error) {
+    box.textContent = `Could not complete the check: ${error.message}`;
+  }
+}
+
+document.getElementById('btn-show-check')?.addEventListener('click', () => {
+  openModal('modal-show-check');
+  runShowCheck();
+});
+document.getElementById('btn-refresh-show-check')?.addEventListener('click', runShowCheck);
+document.getElementById('btn-test-sound')?.addEventListener('click', async () => {
+  const result = document.getElementById('show-check-device-result');
+  try {
+    const context = new AudioContext();
+    await context.resume();
+    const oscillator = context.createOscillator();
+    const volume = context.createGain();
+    oscillator.frequency.value = 440;
+    volume.gain.value = 0.08;
+    oscillator.connect(volume).connect(context.destination);
+    oscillator.start();
+    oscillator.stop(context.currentTime + 0.35);
+    oscillator.onended = () => context.close();
+    result.textContent = 'Test tone played. Did you hear it through the speakers you will use?';
+  } catch {
+    result.textContent = 'Could not play a test tone. Check your computer sound settings.';
+  }
+});
+document.getElementById('btn-test-mic')?.addEventListener('click', async () => {
+  const result = document.getElementById('show-check-device-result');
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    stream.getTracks().forEach((track) => track.stop());
+    result.textContent = 'Microphone connected and permission granted. Test its level in your venue sound system.';
+  } catch {
+    result.textContent = 'Microphone not available. Connect it and allow StageBox microphone access in your computer settings.';
+  }
+});
 
 // === IMPORT LOCAL BROWSER OR DESKTOP FILES ===
 function getCurrentListTarget({ forceQueue = false, forcePlaylistId = null } = {}) {
@@ -1489,6 +1619,10 @@ function enqueueTrack(trackId, { playNext = false, silent = false, singer = null
 function playTrackNow(trackId, singer = null) {
   const track = state.tracks.get(trackId);
   if (!track) return;
+  if (track.available === false) {
+    toast('This song file is missing. Restore it and run Show Check.', 'error');
+    return;
+  }
   cancelCountdown();
   const item = {
     queueId: makeId('q'),
@@ -1502,6 +1636,10 @@ function playTrackNow(trackId, singer = null) {
 function playQueuedItemNow(queueId) {
   const idx = state.queue.findIndex((q) => q.queueId === queueId);
   if (idx === -1) return;
+  if (state.tracks.get(state.queue[idx].trackId)?.available === false) {
+    toast('This song file is missing. Restore it and run Show Check.', 'error');
+    return;
+  }
   cancelCountdown();
   const [item] = state.queue.splice(idx, 1);
   scheduleQueueSave();
@@ -1922,7 +2060,16 @@ function playNextFromQueue({ autoPlay = true } = {}) {
     broadcastTvState(true);
     return;
   }
-  const nextItem = state.queue.shift();
+  const nextIndex = state.queue.findIndex((item) => {
+    const track = state.tracks.get(item.trackId);
+    return track && track.available !== false;
+  });
+  if (nextIndex === -1) {
+    toast('All queued song files are missing. Open Show Check to review them.', 'error');
+    return;
+  }
+  if (nextIndex > 0) toast('Skipped missing songs. They remain in your queue for recovery.', 'error');
+  const [nextItem] = state.queue.splice(nextIndex, 1);
   scheduleQueueSave();
   startPlayback(nextItem, { autoPlay });
 }
@@ -2563,7 +2710,7 @@ function renderQueue() {
         : `<button class="singer-chip add-singer" data-action="edit-singer" data-qid="${item.queueId}" title="Assign singer name">+ Singer</button>`;
 
       return `
-        <div class="queue-item" draggable="true" data-qid="${item.queueId}" data-index="${idx}">
+        <div class="queue-item ${track.available === false ? 'queue-item-missing' : ''}" draggable="true" data-qid="${item.queueId}" data-index="${idx}">
           <span class="drag-handle" title="Drag to reorder">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
               <circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/>
@@ -2578,6 +2725,7 @@ function renderQueue() {
               <span class="format-pill ${fmtClass}">${escapeHtml(track.format)}</span>
               <span class="item-artist">${escapeHtml(track.artist)}</span>
               ${durText ? `<span>&bull; ${durText}</span>` : ''}
+              ${track.available === false ? '<span class="missing-badge">File missing</span>' : ''}
               ${singerHtml}
             </div>
           </div>
@@ -3065,8 +3213,8 @@ async function openDevicesModal() {
     const net = await api('/api/network');
     el.remoteUrlInput.value = net.remoteUrl || `${window.location.origin}/remote`;
     el.viewUrlInput.value = net.viewUrl || `${window.location.origin}/remote?view=1`;
-    if (net.qrSvg) {
-      el.remoteQrBox.innerHTML = net.qrSvg;
+    if (net.viewQrSvg) {
+      el.remoteQrBox.innerHTML = net.viewQrSvg;
     } else {
       el.remoteQrBox.textContent = 'Open URL';
     }
@@ -3952,16 +4100,34 @@ el.btnOpenRemote.addEventListener('click', () => {
 
 el.btnSavePin.addEventListener('click', async () => {
   const pin = el.remotePinInput.value.replace(/\s+/g, '').slice(0, 12);
-  state.settings.remotePin = pin;
-  await api('/api/settings', { method: 'PUT', body: JSON.stringify({ remotePin: pin }) });
-  toast(pin ? `Host PIN set ("${pin}") — remote devices now require this PIN` : 'PIN cleared — remote access open on Wi-Fi', 'accent');
+  if (pin.length < 4) return toast('Choose a PIN with at least 4 digits.', 'error');
+  try {
+    await api('/api/settings', { method: 'PUT', body: JSON.stringify({ remotePin: pin }) });
+    state.settings.remotePin = pin;
+    syncSettingsUi();
+    toast('Host PIN saved. Share it only with trusted DJ helpers.', 'accent');
+  } catch (error) {
+    toast(error.message || 'Could not save PIN.', 'error');
+  }
 });
 
 el.btnClearPin.addEventListener('click', async () => {
-  el.remotePinInput.value = '';
-  state.settings.remotePin = '';
-  await api('/api/settings', { method: 'PUT', body: JSON.stringify({ remotePin: '' }) });
-  toast('Host PIN cleared');
+  const confirmed = await showConfirmDialog({
+    title: 'Remove DJ protection?',
+    message: 'Anyone on the same Wi-Fi with the DJ link could control playback and change the queue.',
+    confirmText: 'Remove PIN',
+    danger: true,
+  });
+  if (!confirmed) return;
+  try {
+    await api('/api/settings', { method: 'PUT', body: JSON.stringify({ remotePin: '' }) });
+    el.remotePinInput.value = '';
+    state.settings.remotePin = '';
+    syncSettingsUi();
+    toast('Host PIN removed. DJ controls are open on this Wi-Fi.', 'error');
+  } catch (error) {
+    toast(error.message || 'Could not remove PIN.', 'error');
+  }
 });
 
 el.hiddenFileInput.addEventListener('change', (e) => {

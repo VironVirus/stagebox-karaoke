@@ -1,5 +1,6 @@
 import path from 'node:path';
 import fs from 'node:fs';
+import { randomInt } from 'node:crypto';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import {
@@ -684,6 +685,10 @@ app.whenReady().then(async () => {
   const dataDir = path.join(app.getPath('userData'), 'data');
   logFilePath = path.join(dataDir, 'stagebox.log');
   const { server, store, defaultFolderPath } = await createKaraokeServer({ dataDir });
+  if (!store.state.settings.remotePin) {
+    store.updateSettings({ remotePin: String(randomInt(100000, 1000000)) });
+    await store.save();
+  }
   serverInstance = server;
   karaokeFolderPath = defaultFolderPath;
   desktopPrefs.globalMediaKeys = store.state.settings.globalMediaKeys !== false;

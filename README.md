@@ -2,7 +2,7 @@
 
 A **100% local, zero-subscription desktop karaoke app** for **macOS** and **Windows** — no web browser required to run. Play your downloaded **MP4** and **MP3** files in a continuous queue, send a **spoiler-free stage** straight to your **HDMI TV**, organize **Playlists**, and control everything from your phone or tablet over Wi-Fi.
 
-**Download v1.1.0 (free):** [Windows 10/11](https://github.com/VironVirus/stagebox-karaoke/releases/download/v1.1.0/StageBox.Karaoke.Setup.1.1.0.exe) · [MacBook or Mac desktop](https://github.com/VironVirus/stagebox-karaoke/releases/download/v1.1.0/StageBox.Karaoke-1.1.0-universal.dmg)
+**Download v1.2.0 (free):** [Windows 10/11](https://github.com/VironVirus/stagebox-karaoke/releases/download/v1.2.0/StageBox.Karaoke.Setup.1.2.0.exe) · [MacBook or Mac desktop](https://github.com/VironVirus/stagebox-karaoke/releases/download/v1.2.0/StageBox.Karaoke-1.2.0-universal.dmg)
 
 ## Desktop Installers (`dist/`)
 
@@ -10,16 +10,16 @@ A **100% local, zero-subscription desktop karaoke app** for **macOS** and **Wind
 
 The `website-download/` folder contains a Hostinger page with a recommended download button for the visitor's computer and separate Windows and Mac choices. Downloads are open and free; no password, payment, or GitHub token is required. The buttons link to public release files. See [`website-download/HOSTINGER_SETUP.md`](website-download/HOSTINGER_SETUP.md) before publishing it.
 
-Version 1.1.0 adds a What's New panel, version display, first-run guide, and a manual update check. The app opens the download page when a newer version is available; it does not silently download or install updates. Future signing requirements are in [`SIGNING_AND_RELEASES.md`](SIGNING_AND_RELEASES.md).
+Version 1.2.0 adds a pre-show check, missing-file recovery, a simpler DJ screen, protected phone controls, and clearer installation help. The app opens the download page when a newer version is available; it does not silently download or install updates. Future signing requirements are in [`SIGNING_AND_RELEASES.md`](SIGNING_AND_RELEASES.md).
 
-The public v1.1.0 release contains these installers:
+The public v1.2.0 release contains these installers:
 
 - **macOS (Apple Silicon and Intel):**
-  - `StageBox.Karaoke-1.1.0-universal.dmg` — Double-click and drag **StageBox Karaoke** into **Applications**.
+  - `StageBox.Karaoke-1.2.0-universal.dmg` — Double-click and drag **StageBox Karaoke** into **Applications**.
 - **Windows (64-bit):**
-  - `StageBox.Karaoke.Setup.1.1.0.exe` — Open the Setup file and follow the steps.
+  - `StageBox.Karaoke.Setup.1.2.0.exe` — Open the Setup file and follow the steps.
 
-> **Note for macOS Gatekeeper / Windows SmartScreen:** The v1.1.0 installers are unsigned, so first-time opening may require an OS confirmation. Only open files downloaded from the official release page. The app keeps its songs and playlists in the user data folder, outside the installer.
+> **Note for macOS Gatekeeper / Windows SmartScreen:** The v1.2.0 installers are unsigned, so first-time opening may require an OS confirmation. Only open files downloaded from the official release page. The app keeps its songs and playlists in the user data folder, outside the installer.
 
 ## Native Desktop Features
 

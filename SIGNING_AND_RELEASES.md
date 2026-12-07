@@ -1,6 +1,6 @@
 # Future signed releases
 
-StageBox Karaoke v1.1.0 is distributed as a free, unsigned manual download. The app checks for new versions but sends users to the download page to install them. Do not add signing secrets to the current workflow and assume that this release will become signed: the build and update configuration must also be changed. Keep future certificates and passwords in **GitHub → Settings → Secrets and variables → Actions**; never put them in the repo or chat.
+StageBox Karaoke v1.2.0 is distributed as a free, unsigned manual download. The app checks for new versions but sends users to the download page to install them. Do not add signing secrets to the current workflow and assume that this release will become signed: the build and update configuration must also be changed. Keep future certificates and passwords in **GitHub → Settings → Secrets and variables → Actions**; never put them in the repo or chat.
 
 ## Mac
 
@@ -20,8 +20,8 @@ StageBox Karaoke v1.1.0 is distributed as a free, unsigned manual download. The 
 
 1. Update `package.json` version, `public/release-notes.json`, and `RELEASE_NOTES.md` together.
 2. Push the source and wait for the Mac and Windows test jobs to pass.
-3. Create and push the matching tag, for example `v1.1.0`. The release workflow refuses a tag that does not match the app version.
+3. Create and push the matching tag, for example `v1.2.0`. The release workflow refuses a tag that does not match the app version.
 4. After both builds complete, the workflow publishes the DMG and Setup EXE to a GitHub Release. Verify that both files download and that their displayed version is correct.
 5. Update the Windows and Mac buttons at `apps.consolish.com/stagebox.html` to the new release files.
 
-The existing v1.0.0 app has no update checker. Its users must download and install v1.1.0 manually. This unsigned version can check for later releases, but it cannot install them automatically on Mac.
+The existing v1.0.0 app has no update checker. Its users must download and install v1.2.0 manually. Versions 1.1.0 and later can check for newer releases, but unsigned Mac builds cannot install updates automatically.

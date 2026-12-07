@@ -60,16 +60,19 @@
       <div class="choices">
         <div class="choice">
           <div><strong>Windows PC</strong><p>Windows 10 or 11 · 64-bit. Open the Setup file and follow the steps.</p></div>
-          <a class="button secondary" data-platform="windows" href="https://github.com/VironVirus/stagebox-karaoke/releases/download/v1.1.0/StageBox.Karaoke.Setup.1.1.0.exe">Download for Windows</a>
+          <a class="button secondary" data-platform="windows" href="https://github.com/VironVirus/stagebox-karaoke/releases/download/v1.2.0/StageBox.Karaoke.Setup.1.2.0.exe">Download for Windows</a>
         </div>
         <div class="choice">
           <div><strong>MacBook or Mac desktop</strong><p>Works with Apple Silicon and Intel Macs. Open the DMG and drag StageBox Karaoke to Applications.</p></div>
-          <a class="button secondary" data-platform="mac" href="https://github.com/VironVirus/stagebox-karaoke/releases/download/v1.1.0/StageBox.Karaoke-1.1.0-universal.dmg">Download for Mac</a>
+          <a class="button secondary" data-platform="mac" href="https://github.com/VironVirus/stagebox-karaoke/releases/download/v1.2.0/StageBox.Karaoke-1.2.0-universal.dmg">Download for Mac</a>
         </div>
       </div>
     </section>
-    <p class="note"><strong>First launch:</strong> The app is not code signed yet, so your computer may ask you to confirm that you want to open it.</p>
-    <footer><span>Version 1.1.0 · Free download · Manual updates</span><a href="https://github.com/VironVirus/stagebox-karaoke/releases/tag/v1.1.0">View release details</a></footer>
+    <p class="note"><strong>First launch:</strong> The app is not code signed yet, so your computer may ask you to confirm that you want to open it. Only continue if you downloaded it from this page.</p>
+    <details class="note"><summary>Mac installation help</summary><p>Open the DMG, drag StageBox Karaoke into Applications, then open it there. If macOS blocks it, go to System Settings → Privacy &amp; Security and choose Open Anyway for StageBox Karaoke.</p></details>
+    <details class="note"><summary>Windows installation help</summary><p>Open the Setup file and follow the steps. If Windows warns that the app is unrecognized, confirm the download came from this page before choosing More info → Run anyway, if available.</p></details>
+    <p class="note"><strong>Updating:</strong> Quit StageBox, install the newer version, and reopen it. Your songs and playlists remain stored separately from the app.</p>
+    <footer><span>Version 1.2.0 · Free download · Manual updates</span><a href="https://github.com/VironVirus/stagebox-karaoke/releases/tag/v1.2.0">View release details</a></footer>
   </main>
   <script>
     const platform = navigator.userAgentData?.platform || navigator.platform || navigator.userAgent || '';
