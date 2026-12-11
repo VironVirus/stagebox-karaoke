@@ -116,6 +116,7 @@
     <div class="tv-root">
       <div id="tv-stage" class="stage-frame tv-stage">
         <video id="tv-video" class="stage-video is-hidden" muted playsinline></video>
+        <div id="tv-yt-player" class="yt-stage-wrap is-hidden"><div id="tv-yt-mount" class="yt-stage-mount"></div></div>
 
         <div id="tv-audio-stage" class="audio-stage is-hidden">
           <canvas id="tv-canvas"></canvas>
@@ -198,9 +199,13 @@
     <script type="module">
       import { StageVisualizer } from '/js/visualizer.js';
       import { escapeHtml } from '/js/utils.js';
+      import { YoutubeStagePlayer } from '/js/youtube-player.js';
 
       const channel = new BroadcastChannel('stagebox-karaoke');
       const video = document.getElementById('tv-video');
+      const tvYtWrap = document.getElementById('tv-yt-player');
+      const tvYtMount = document.getElementById('tv-yt-mount');
+      const tvYtPlayer = new YoutubeStagePlayer(tvYtMount, { muted: true, hideControls: true });
       const audioStage = document.getElementById('tv-audio-stage');
       const emptyEl = document.getElementById('tv-empty');
       const emptyTitle = document.getElementById('tv-empty-title');
@@ -432,6 +437,8 @@
         if (!msg.track) {
           emptyEl.classList.remove('is-hidden');
           video.classList.add('is-hidden');
+          tvYtWrap.classList.add('is-hidden');
+          if (tvYtPlayer.videoId) tvYtPlayer.unload();
           audioStage.classList.add('is-hidden');
           hudNow.classList.add('is-hidden');
           visualizer.stop();
@@ -443,7 +450,7 @@
         if (showNowPlaying) {
           hudNow.classList.remove('is-hidden');
           hudFmt.textContent = msg.track.format || 'MEDIA';
-          hudFmt.className = `format-pill ${msg.track.mediaType === 'video' ? 'mp4' : 'mp3'}`;
+          hudFmt.className = `format-pill ${msg.track.isYoutubeStream ? 'yt' : msg.track.mediaType === 'video' ? 'mp4' : 'mp3'}`;
           hudLabel.textContent = `${msg.track.title} — ${msg.track.artist}`;
           if (msg.singer) {
             hudSinger.textContent = `🎤 ${msg.singer}`;
@@ -454,6 +461,39 @@
         } else {
           hudNow.classList.add('is-hidden');
         }
+
+        // Handle YouTube Embedded Stream sync on HDMI TV (muted on TV so audio only plays from Host)
+        if (msg.track.isYoutubeStream && msg.track.youtubeId && msg.youtubeMode !== 'proxy') {
+          loadedTrackId = msg.track.id;
+          loadedAudioOnlyVideo = false;
+          video.pause();
+          video.classList.add('is-hidden');
+          audioStage.classList.add('is-hidden');
+          visualizer.stop();
+          tvYtWrap.classList.remove('is-hidden');
+
+          if (tvYtPlayer.videoId !== msg.track.youtubeId) {
+            tvYtPlayer.load(msg.track.youtubeId, {
+              autoPlay: Boolean(msg.playing),
+              startSeconds: msg.currentTime || 0,
+            });
+          } else {
+            if (Math.abs((tvYtPlayer.currentTime || 0) - (msg.currentTime || 0)) > 1.35) {
+              tvYtPlayer.seekTo(msg.currentTime || 0);
+            }
+            if (msg.playing && !tvYtPlayer.playing) tvYtPlayer.play();
+            else if (!msg.playing && tvYtPlayer.playing) tvYtPlayer.pause();
+            if (msg.playbackRate && Math.abs(tvYtPlayer.playbackRate - msg.playbackRate) > 0.04) {
+              tvYtPlayer.setPlaybackRate(msg.playbackRate);
+            }
+          }
+          renderLyrics(msg.lyricLines, msg.activeLyricIndex, true);
+          return;
+        }
+
+        // Not in YouTube embed mode — ensure TV YouTube iframe is unloaded
+        tvYtWrap.classList.add('is-hidden');
+        if (tvYtPlayer.videoId) tvYtPlayer.unload();
 
         const wantVideo = msg.track.mediaType === 'video' && msg.track.streamUrl && !loadedAudioOnlyVideo;
         if (msg.track.mediaType === 'video' && msg.track.streamUrl) {

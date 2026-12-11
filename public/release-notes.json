@@ -1,11 +1,11 @@
 {
-  "version": "1.2.0",
-  "title": "Ready for the show",
+  "version": "1.7.0",
+  "title": "Virtual DJ Full-Width Song Deck, Private Video Preview, Direct YouTube Streaming & Gentler Downloads",
   "changes": [
-    "Run Show Check before guests arrive to review queued songs, TV, Wi-Fi, sound, and microphone.",
-    "Find a missing song file without losing its place in the queue; a backup copy of app data helps recover from a damaged save.",
-    "A simpler DJ screen keeps extra controls under More while preserving every existing feature.",
-    "The desktop app now protects DJ phone controls with a PIN and shows guests the songbook QR code.",
-    "Clearer Mac and Windows install and manual-update steps appear in What's New."
+    "Reworked the host console into a Virtual DJ-style horizontal split layout with a resizable full-width song & playlist browser so full song names are always readable with controls right beside each row.",
+    "Added a Private Video Preview player (muted by default and never sent to the HDMI TV) with quick 0:15 / 0:45 / 1:30 jumps to verify local videos and YouTube search results before playing.",
+    "Added Direct YouTube Streaming (Host + synced HDMI TV) so you can search and stream karaoke videos directly without hitting download limits.",
+    "Made playlist & channel downloads gentler: defaults to 1 video at a time with a short random pause between videos, pauses automatically on bot checks or 3 consecutive errors, and supports cookies.txt import (preserving #HttpOnly_ cookies).",
+    "Added automatic daily background yt-dlp engine updates on startup plus a manual Update Engine button."
   ]
 }

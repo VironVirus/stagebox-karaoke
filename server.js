@@ -1,4 +1,5 @@
 import http from 'node:http';
+import https from 'node:https';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -15,7 +16,7 @@ import {
 } from './lib/media.js';
 import { readMp3Metadata } from './lib/id3.js';
 import { generateQrSvg } from './lib/qr.js';
-import { YoutubeDownloader } from './lib/downloader.js';
+import { YoutubeDownloader, validateYoutubeUrl } from './lib/downloader.js';
 import { FolderWatcher } from './lib/watcher.js';
 import { analyzeTrackLoudness } from './lib/loudness.js';
 import { ensureVideoThumbnail } from './lib/thumbnails.js';
@@ -157,6 +158,56 @@ async function streamMediaFile(req, res, filePath) {
   }
 }
 
+function proxyRemoteMediaStream(req, res, remoteUrl, redirectsLeft = 4) {
+  let parsed;
+  try {
+    parsed = new URL(remoteUrl);
+  } catch {
+    res.writeHead(400);
+    res.end('Invalid upstream stream URL');
+    return;
+  }
+  const client = parsed.protocol === 'http:' ? http : https;
+  const headers = {
+    'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    'Accept': '*/*',
+  };
+  if (req.headers.range) headers.Range = req.headers.range;
+
+  const upstream = client.request(
+    parsed,
+    { method: req.method === 'HEAD' ? 'HEAD' : 'GET', headers },
+    (upRes) => {
+      if (upRes.statusCode >= 300 && upRes.statusCode < 400 && upRes.headers.location && redirectsLeft > 0) {
+        upRes.resume();
+        const nextUrl = new URL(upRes.headers.location, parsed).toString();
+        return proxyRemoteMediaStream(req, res, nextUrl, redirectsLeft - 1);
+      }
+      const outHeaders = {
+        'Content-Type': upRes.headers['content-type'] || 'video/mp4',
+        'Accept-Ranges': upRes.headers['accept-ranges'] || 'bytes',
+        'Cache-Control': 'no-cache',
+      };
+      if (upRes.headers['content-length']) outHeaders['Content-Length'] = upRes.headers['content-length'];
+      if (upRes.headers['content-range']) outHeaders['Content-Range'] = upRes.headers['content-range'];
+      res.writeHead(upRes.statusCode || 200, outHeaders);
+      if (req.method === 'HEAD') {
+        upRes.resume();
+        res.end();
+        return;
+      }
+      upRes.pipe(res);
+      res.on('close', () => upRes.destroy());
+    }
+  );
+  upstream.on('error', () => {
+    if (!res.headersSent) res.writeHead(502);
+    res.end('Upstream stream unavailable');
+  });
+  upstream.setTimeout(25000, () => upstream.destroy(new Error('Upstream timeout')));
+  upstream.end();
+}
+
 async function listDirectoryEntries(targetDir) {
   const resolved = path.resolve(targetDir || os.homedir());
   const entries = await fsp.readdir(resolved, { withFileTypes: true });
@@ -263,6 +314,9 @@ async function resolveDefaultKaraokeFolder(customDir = null) {
 export async function createKaraokeServer({
   dataDir = path.join(__dirname, 'data'),
   defaultFolderDir = null,
+  batchDelayMinMs = 3000,
+  batchDelayMaxMs = 6000,
+  maxConsecutiveFailures = 3,
 } = {}) {
   const store = new KaraokeStore(dataDir);
   await store.init();
@@ -282,10 +336,53 @@ export async function createKaraokeServer({
     }
   }
 
+  function broadcastDownloadBatches(batches) {
+    for (const client of sseClients) {
+      if (client.isLocal) sendSseEvent(client, 'download-batches', batches);
+    }
+  }
+
+  function broadcastYoutubeAuth(auth) {
+    for (const client of sseClients) {
+      if (client.isLocal) sendSseEvent(client, 'youtube-auth', auth);
+    }
+  }
+
   const downloader = new YoutubeDownloader({
     binDir: path.join(store.dataDir, 'bin'),
     onUpdate: (jobs) => broadcastDownloads(jobs),
+    onBatchUpdate: (batches) => broadcastDownloadBatches(batches),
+    onAuthUpdate: (auth) => broadcastYoutubeAuth(auth),
+    batchDelayMinMs,
+    batchDelayMaxMs,
+    maxConsecutiveFailures,
   });
+
+  async function completeYoutubeDownload(filePath, finishedJob) {
+    const track = await inspectMediaFile(filePath, defaultFolderPath).catch(() => null);
+    if (!track) return null;
+    const tracks = await scanDirectory(defaultFolderPath);
+    store.addFolder(defaultFolderPath, tracks, { isDefault: true });
+    if (finishedJob.autoQueue) {
+      store.addToQueue({ trackId: track.id, singer: finishedJob.singer || '', playNext: false });
+      if (store.state.settings.fairPlayRotation) store.rotateQueueFairPlay(livePlayback.singer || '');
+    }
+    await store.save();
+    broadcastState();
+    downloader.findFfmpeg().then(async (ff) => {
+      if (!ff) return;
+      const loud = await analyzeTrackLoudness(filePath, ff);
+      if (loud) {
+        store.updateTrackLoudness(track.id, loud);
+        await store.save();
+        broadcastState();
+      }
+    }).catch(() => {});
+    if (finishedJob.autoQueue) broadcastCommand({ action: 'startIfIdle', payload: null, at: Date.now() });
+    return track;
+  }
+
+  await downloader.initBatches({ targetDir: defaultFolderPath, onComplete: completeYoutubeDownload });
 
   // Live filesystem watcher for Desktop/StageBox Karaoke & all linked folders
   const folderWatcher = new FolderWatcher({
@@ -498,7 +595,9 @@ export async function createKaraokeServer({
         const missing = [];
         for (const item of store.state.queue) {
           const track = store.state.tracks[item.trackId];
-          const exists = track?.path && await fsp.stat(track.path).then((st) => st.isFile()).catch(() => false);
+          const exists =
+            Boolean(track?.isYoutubeStream) ||
+            (track?.path && await fsp.stat(track.path).then((st) => st.isFile()).catch(() => false));
           if (!exists) {
             missing.push({ queueId: item.queueId, trackId: item.trackId, title: track?.title || 'Unknown song', singer: item.singer || '' });
           }
@@ -566,6 +665,8 @@ export async function createKaraokeServer({
         });
         sendSseEvent(client, 'playback', livePlayback);
         sendSseEvent(client, 'downloads', downloader.getJobs());
+        if (localClient) sendSseEvent(client, 'download-batches', downloader.getBatches());
+        if (localClient) sendSseEvent(client, 'youtube-auth', downloader.getAuthStatus());
         broadcastPresence();
 
         req.on('close', () => {
@@ -609,7 +710,7 @@ export async function createKaraokeServer({
         }
       }
 
-      // --- YOUTUBE DOWNLOADER & IN-APP SEARCH ---
+      // --- YOUTUBE DOWNLOADER, DIRECT STREAMING & IN-APP SEARCH ---
       if (pathname === '/api/youtube/search' && req.method === 'GET') {
         if (!checkRemoteAuthorized(req, res)) return;
         const q = url.searchParams.get('q') || '';
@@ -622,8 +723,119 @@ export async function createKaraokeServer({
         }
       }
 
+      if (pathname === '/api/youtube/stream-track' && req.method === 'POST') {
+        if (!checkRemoteAuthorized(req, res)) return;
+        const body = await readJsonBody(req);
+        let videoId = String(body.videoId || '').trim();
+        if (!/^[A-Za-z0-9_-]{6,20}$/.test(videoId)) {
+          const valid = validateYoutubeUrl(body.url || '');
+          if (!valid.ok) return sendJson(res, 400, { error: valid.error });
+          videoId = valid.videoId;
+        }
+        let title = String(body.title || '').trim().slice(0, 200);
+        let artist = String(body.artist || body.channel || '').trim().slice(0, 120);
+        let thumbnail = String(body.thumbnail || '').trim();
+        if (!title || !artist) {
+          const meta = await downloader.fetchVideoMeta(videoId).catch(() => null);
+          if (meta) {
+            if (!title) title = meta.title;
+            if (!artist) artist = meta.channel;
+            if (!thumbnail) thumbnail = meta.thumbnail;
+          }
+        }
+        const trackId = `yt_${videoId}`;
+        const streamTrack = {
+          id: trackId,
+          fileName: `${title || `YouTube (${videoId})`}.youtube`,
+          path: null,
+          sourceFolder: null,
+          title: title || `YouTube Video (${videoId})`,
+          artist: artist || 'YouTube Stream',
+          album: 'YouTube Live Stream',
+          mediaType: 'video',
+          format: 'YT',
+          size: 0,
+          duration: Number.isFinite(Number(body.duration)) && Number(body.duration) > 0 ? Number(body.duration) : null,
+          hasCover: false,
+          hasLyrics: false,
+          isYoutubeStream: true,
+          youtubeId: videoId,
+          youtubeUrl: `https://www.youtube.com/watch?v=${videoId}`,
+          thumbnail: thumbnail || `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
+          available: true,
+          addedAt: Date.now(),
+        };
+        store.upsertTracks([streamTrack]);
+        let queueItem = null;
+        if (body.autoQueue || body.playNext) {
+          queueItem = store.addToQueue({
+            trackId,
+            singer: body.singer || '',
+            playNext: Boolean(body.playNext),
+          });
+          if (store.state.settings.fairPlayRotation && !body.playNext) {
+            store.rotateQueueFairPlay(livePlayback.singer || '');
+          }
+        }
+        await store.save();
+        broadcastState();
+        if (body.playNow) {
+          broadcastCommand({
+            action: 'playNow',
+            payload: { trackId, singer: body.singer || '' },
+            at: Date.now(),
+          });
+        } else if (body.autoQueue && body.autoStartIfIdle) {
+          broadcastCommand({ action: 'startIfIdle', payload: null, at: Date.now() });
+        }
+        return sendJson(res, 200, {
+          ok: true,
+          track: store.state.tracks[trackId],
+          queueItem,
+          state: store.getPublicState({ includePin: localClient }),
+        });
+      }
+
+      const ytResolveMatch = pathname.match(/^\/api\/youtube\/resolve\/([A-Za-z0-9_-]{6,20})$/);
+      if (ytResolveMatch && req.method === 'GET') {
+        const videoId = ytResolveMatch[1];
+        const embedUrl = `https://www.youtube.com/embed/${videoId}?enablejsapi=1&autoplay=1&rel=0&playsinline=1&modestbranding=1&iv_load_policy=3`;
+        const proxyUrl = `/api/youtube/stream/${videoId}`;
+        if (url.searchParams.get('direct') === '1') {
+          try {
+            await downloader.resolveStreamUrl(videoId);
+            return sendJson(res, 200, { ok: true, videoId, embedUrl, proxyUrl, directReady: true });
+          } catch (err) {
+            return sendJson(res, 200, {
+              ok: true,
+              videoId,
+              embedUrl,
+              proxyUrl,
+              directReady: false,
+              directError: err.message || 'Direct stream unavailable; use YouTube Embed Player.',
+            });
+          }
+        }
+        return sendJson(res, 200, { ok: true, videoId, embedUrl, proxyUrl });
+      }
+
+      const ytStreamMatch = pathname.match(/^\/api\/youtube\/stream\/([A-Za-z0-9_-]{6,20})$/);
+      if (ytStreamMatch && (req.method === 'GET' || req.method === 'HEAD')) {
+        const videoId = ytStreamMatch[1];
+        try {
+          const resolved = await downloader.resolveStreamUrl(videoId);
+          return proxyRemoteMediaStream(req, res, resolved.url);
+        } catch (err) {
+          return sendJson(res, 502, {
+            error: err.message || 'Could not proxy YouTube stream directly',
+            useEmbed: true,
+          });
+        }
+      }
+
       if (pathname === '/api/youtube/status' && req.method === 'GET') {
         const tools = await downloader.getToolStatus();
+        const auth = localClient ? downloader.getAuthStatus() : { browserAuth: '', notice: '', signedIn: false };
         return sendJson(res, 200, {
           ...tools,
           defaultFolder: {
@@ -631,11 +843,122 @@ export async function createKaraokeServer({
             name: path.basename(defaultFolderPath),
           },
           jobs: downloader.getJobs(),
+          batches: localClient ? downloader.getBatches() : [],
+          browserAuth: auth.browserAuth,
+          browserAuthNotice: auth.notice,
+          signedIn: auth.signedIn,
         });
+      }
+
+      if (pathname === '/api/youtube/cookies' && req.method === 'POST') {
+        if (!localClient) return sendJson(res, 403, { error: 'YouTube sign-in is available on the host computer only.' });
+        const body = await readJsonBody(req);
+        try {
+          const result = await downloader.saveCookiesText(body.cookies || '');
+          return sendJson(res, 200, { ok: true, ...result, ...downloader.getAuthStatus() });
+        } catch (err) {
+          return sendJson(res, 400, { error: err.message });
+        }
+      }
+
+      if (pathname === '/api/youtube/cookies' && req.method === 'DELETE') {
+        if (!localClient) return sendJson(res, 403, { error: 'YouTube sign-in is available on the host computer only.' });
+        const result = await downloader.clearSavedCookies();
+        return sendJson(res, 200, { ok: true, ...result, ...downloader.getAuthStatus() });
+      }
+
+      if (pathname === '/api/youtube/update-engine' && req.method === 'POST') {
+        if (!localClient) return sendJson(res, 403, { error: 'Engine updates are host-only.' });
+        try {
+          const updated = await downloader.updateYtDlp();
+          return sendJson(res, 200, { ok: true, ...updated });
+        } catch (err) {
+          return sendJson(res, 500, { error: err.message || 'Could not update download engine.' });
+        }
+      }
+
+      if (pathname === '/api/youtube/auth' && req.method === 'PUT') {
+        if (!localClient) return sendJson(res, 403, { error: 'Browser sign-in is available on the host computer only.' });
+        const body = await readJsonBody(req);
+        try {
+          const browserAuth = downloader.setBrowserAuth(body.browser);
+          return sendJson(res, 200, { ok: true, browserAuth });
+        } catch (err) {
+          return sendJson(res, 400, { error: err.message });
+        }
+      }
+
+      if (pathname === '/api/youtube/clear-results' && req.method === 'POST') {
+        if (!localClient) return sendJson(res, 403, { error: 'Host computer only.' });
+        try {
+          const cleared = await downloader.clearResults();
+          return sendJson(res, 200, { ok: true, ...cleared, jobs: downloader.getJobs(), batches: downloader.getBatches() });
+        } catch (err) {
+          return sendJson(res, 500, { error: err.message || 'Could not clear download results.' });
+        }
+      }
+
+      if (pathname === '/api/youtube/collection' && req.method === 'GET') {
+        if (!localClient) return sendJson(res, 403, { error: 'Playlist and channel downloads are available on the host computer only.' });
+        try {
+          const collection = await downloader.inspectCollection(url.searchParams.get('url'), url.searchParams.get('chunk') || 1);
+          return sendJson(res, 200, { ok: true, collection });
+        } catch (err) {
+          return sendJson(res, 400, { error: err.message || 'Could not load this playlist or channel.' });
+        }
+      }
+
+      if (pathname === '/api/youtube/batch' && req.method === 'POST') {
+        if (!localClient) return sendJson(res, 403, { error: 'Playlist and channel downloads are available on the host computer only.' });
+        const activeDownloads = downloader.getJobs().filter((job) =>
+          job.status === 'preparing' || job.status === 'downloading' || job.status === 'processing');
+        const batchRunning = downloader.getBatches().some((batch) => batch.status === 'running' || batch.status === 'stopping');
+        if (activeDownloads.length && !batchRunning) return sendJson(res, 429, { error: 'Wait for active single-video downloads to finish before starting an import.' });
+        const body = await readJsonBody(req);
+        try {
+          const batch = await downloader.startBatch({
+            videos: body.videos,
+            title: body.title,
+            quality: body.quality,
+            parallel: body.parallel,
+          });
+          return sendJson(res, 202, { ok: true, batch });
+        } catch (err) {
+          return sendJson(res, 400, { error: err.message });
+        }
+      }
+
+      const batchCancelMatch = pathname.match(/^\/api\/youtube\/batch\/(batch_[a-f0-9]+)\/cancel$/);
+      if (batchCancelMatch && req.method === 'POST') {
+        if (!localClient) return sendJson(res, 403, { error: 'Host computer only.' });
+        const cancelled = await downloader.cancelBatch(batchCancelMatch[1]);
+        return sendJson(res, cancelled ? 200 : 404, cancelled ? { ok: true } : { error: 'Active import not found.' });
+      }
+
+      const batchResumeMatch = pathname.match(/^\/api\/youtube\/batch\/(batch_[a-f0-9]+)\/(resume|retry)$/);
+      if (batchResumeMatch && req.method === 'POST') {
+        if (!localClient) return sendJson(res, 403, { error: 'Host computer only.' });
+        const body = await readJsonBody(req);
+        try {
+          const batch = await downloader.resumeBatch(batchResumeMatch[1], batchResumeMatch[2] === 'retry' ? body.videoIds ?? [] : null);
+          return sendJson(res, 202, { ok: true, batch });
+        } catch (err) {
+          return sendJson(res, 400, { error: err.message });
+        }
+      }
+
+      const batchRemoveMatch = pathname.match(/^\/api\/youtube\/batch\/(batch_[a-f0-9]+)$/);
+      if (batchRemoveMatch && req.method === 'DELETE') {
+        if (!localClient) return sendJson(res, 403, { error: 'Host computer only.' });
+        const removed = await downloader.removeBatch(batchRemoveMatch[1]);
+        return sendJson(res, removed ? 200 : 409, removed ? { ok: true, batches: downloader.getBatches() } : { error: 'Pause this import before removing it.' });
       }
 
       if (pathname === '/api/youtube/download' && req.method === 'POST') {
         if (!checkRemoteAuthorized(req, res)) return;
+        if (downloader.getBatches().some((batch) => batch.status === 'running' || batch.status === 'stopping')) {
+          return sendJson(res, 429, { error: 'Pause the playlist or channel import before starting a separate download.' });
+        }
         if (!localClient && store.state.settings.allowRemoteDownloads === false) {
           return sendJson(res, 403, { error: 'Host has disabled YouTube downloads from remote devices.' });
         }
@@ -656,39 +979,7 @@ export async function createKaraokeServer({
             targetDir: defaultFolderPath,
             autoQueue: Boolean(body.autoQueue),
             singer: body.singer || '',
-            onComplete: async (filePath, finishedJob) => {
-              const track = await inspectMediaFile(filePath, defaultFolderPath).catch(() => null);
-              if (track) {
-                const tracks = await scanDirectory(defaultFolderPath);
-                store.addFolder(defaultFolderPath, tracks, { isDefault: true });
-                if (finishedJob.autoQueue) {
-                  store.addToQueue({
-                    trackId: track.id,
-                    singer: finishedJob.singer || '',
-                    playNext: false,
-                  });
-                  if (store.state.settings.fairPlayRotation) {
-                    store.rotateQueueFairPlay(livePlayback.singer || '');
-                  }
-                }
-                await store.save();
-                broadcastState();
-                // Quietly analyze loudness in the background using bundled ffmpeg
-                downloader.findFfmpeg().then(async (ff) => {
-                  if (!ff) return;
-                  const loud = await analyzeTrackLoudness(filePath, ff);
-                  if (loud) {
-                    store.updateTrackLoudness(track.id, loud);
-                    await store.save();
-                    broadcastState();
-                  }
-                }).catch(() => {});
-                if (finishedJob.autoQueue) {
-                  broadcastCommand({ action: 'startIfIdle', payload: null, at: Date.now() });
-                }
-              }
-              return track;
-            },
+            onComplete: completeYoutubeDownload,
           });
           return sendJson(res, 202, { ok: true, job, jobs: downloader.getJobs() });
         } catch (err) {
@@ -992,6 +1283,9 @@ export async function createKaraokeServer({
         const trackId = trackLoudMatch[1];
         const track = store.state.tracks[trackId];
         if (!track) return sendJson(res, 404, { error: 'Track not found' });
+        if (track.isYoutubeStream || !track.path) {
+          return sendJson(res, 200, { ok: false, skipped: true, track });
+        }
         if (typeof track.normGain === 'number') {
           return sendJson(res, 200, { ok: true, cached: true, track });
         }

@@ -16,7 +16,7 @@ import {
   readElectronClipboardPaths,
 } from '../lib/clipboard-paths.js';
 import { applyFairPlayRotation } from '../lib/rotation.js';
-import { validateYoutubeUrl } from '../lib/downloader.js';
+import { YoutubeDownloader, validateYoutubeUrl, validateYoutubeCollectionUrl } from '../lib/downloader.js';
 import { selectNextBgTrack } from '../public/js/bg-music.js';
 import { parseVolumeDetectOutput, computeNormalizationGain } from '../lib/loudness.js';
 import { MicScoreTracker, computeFinalKaraokeScore } from '../public/js/scoring.js';
@@ -242,7 +242,12 @@ describe('Karaoke Local Server API & Streaming', () => {
       '[00:01.00]Sidecar synced line one\n[00:04.50]Sidecar synced line two\n'
     );
 
-    const created = await createKaraokeServer({ dataDir, defaultFolderDir: desktopDir });
+    const created = await createKaraokeServer({
+      dataDir,
+      defaultFolderDir: desktopDir,
+      batchDelayMinMs: 0,
+      batchDelayMaxMs: 0,
+    });
     server = created.server;
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     const addr = server.address();
@@ -796,6 +801,10 @@ exit 0
     ]);
     assert.match(homeHtml, /id="home-song-shelf"/);
     assert.match(homeHtml, /id="home-yt-url"/);
+    assert.match(homeHtml, /id="yt-collection-quality"/);
+    assert.match(homeHtml, /id="yt-collection-parallel"/);
+    assert.match(homeHtml, /id="yt-browser-auth"/);
+    assert.match(homeHtml, /id="btn-yt-clear-results"/);
     assert.match(homeHtml, /id="btn-fair-play"/);
     assert.match(homeHtml, /id="btn-bg-music"/);
     assert.match(homeHtml, /id="bg-break-select"/);
@@ -814,6 +823,310 @@ exit 0
     // Clean up mock yt-dlp & downloaded file
     await fs.rm(outFile, { force: true });
     await fs.rm(mockYtDlp, { force: true });
+  });
+
+  it('previews playlist and channel links, downloads selected MP4s, and skips repeat imports', { skip: process.platform === 'win32' ? 'Unix test binary mock; covered by macOS build' : false }, async () => {
+    assert.equal(validateYoutubeCollectionUrl('https://www.youtube.com/playlist?list=PLabcdefghijk').kind, 'playlist');
+    assert.equal(validateYoutubeCollectionUrl('https://www.youtube.com/@stagebox/videos').kind, 'channel');
+    assert.equal(validateYoutubeCollectionUrl('https://evil.example.com/playlist?list=PLabcdefghijk').ok, false);
+    assert.equal(validateYoutubeCollectionUrl('https://www.youtube.com/watch?v=abcdefghijk').ok, false);
+
+    const mockYtDlp = path.join(dataDir, 'bin', 'yt-dlp');
+    const ids = ['ABcdefghI01', 'ABcdefghI02'];
+    const script = `#!/bin/sh
+case "$*" in
+  *--dump-single-json*) printf '%s\\n' '{"title":"Test Karaoke Collection","playlist_count":2,"entries":[{"id":"${ids[0]}","title":"First Song"},{"id":"${ids[1]}","title":"Second Song"}]}' ; exit 0 ;;
+esac
+for arg do url="$arg"; done
+id=\${url##*=}
+out="${desktopDir}/Batch Song [$id].mp4"
+if [ "$id" = "${ids[1]}" ] && [ ! -f "${dataDir}/failed-once" ]; then
+  printf 'failed' > "${dataDir}/failed-once"
+  echo 'ERROR: This video is temporarily unavailable' >&2
+  exit 1
+fi
+sleep 0.2
+printf 'MOCK_MP4' > "$out"
+echo "STAGEBOX_TITLE:Batch Song"
+echo "STAGEBOX_FILE:$out"
+exit 0
+`;
+    await fs.writeFile(mockYtDlp, script, { mode: 0o755 });
+
+    for (const link of ['https://www.youtube.com/playlist?list=PLabcdefghijk', 'https://www.youtube.com/@stagebox/videos']) {
+      const preview = await fetch(`${baseUrl}/api/youtube/collection?url=${encodeURIComponent(link)}`).then((r) => r.json());
+      assert.equal(preview.collection.videos.length, 2);
+      assert.equal(preview.collection.title, 'Test Karaoke Collection');
+      assert.equal(preview.collection.totalCount, 2);
+    }
+    const later = await fetch(`${baseUrl}/api/youtube/collection?url=${encodeURIComponent('https://www.youtube.com/playlist?list=PLabcdefghijk')}&chunk=2`).then((r) => r.json());
+    assert.equal(later.collection.startIndex, 2001);
+    const invalidBatch = await fetch(`${baseUrl}/api/youtube/batch`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ videos: [{ id: 'not valid' }] }),
+    });
+    assert.equal(invalidBatch.status, 400);
+
+    const start = async () => fetch(`${baseUrl}/api/youtube/batch`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ videos: ids.map((id, index) => ({ id, title: `Song ${index + 1}` })), title: 'Test Karaoke Collection', quality: '480', parallel: 2 }),
+    }).then((r) => r.json());
+    const waitForBatch = async (id) => {
+      for (let i = 0; i < 100; i++) {
+        const status = await fetch(`${baseUrl}/api/youtube/status`).then((r) => r.json());
+        const batch = status.batches.find((item) => item.id === id);
+        if (batch?.status === 'done') return batch;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      assert.fail('Batch did not finish');
+    };
+    const first = await start();
+    assert.equal(first.ok, true);
+    const finished = await waitForBatch(first.batch.id);
+    assert.equal(finished.done, 1);
+    assert.equal(finished.failed, 1);
+    assert.equal(finished.failedItems[0].id, ids[1]);
+    assert.equal(finished.quality, '480');
+    assert.equal(finished.parallel, 2);
+    const retry = await fetch(`${baseUrl}/api/youtube/batch/${first.batch.id}/retry`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ videoIds: [ids[1]] }),
+    }).then((r) => r.json());
+    assert.equal(retry.ok, true);
+    const recovered = await waitForBatch(first.batch.id);
+    assert.equal(recovered.done, 2);
+    assert.equal(recovered.failed, 0);
+    const files = await fs.readdir(desktopDir);
+    for (const id of ids) assert.ok(files.includes(`Batch Song [${id}].mp4`));
+    const appState = await fetch(`${baseUrl}/api/state`).then((r) => r.json());
+    assert.ok(appState.tracks.some((track) => track.title.includes('Batch Song')));
+    assert.ok(!appState.queue.some((item) => ids.some((id) => item.trackId.includes(id))));
+
+    const second = await start();
+    const repeated = await waitForBatch(second.batch.id);
+    assert.equal(repeated.done, 0);
+    assert.equal(repeated.skipped, 2);
+    const cancelledStart = await fetch(`${baseUrl}/api/youtube/batch`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ videos: ['ABcdefghI03', 'ABcdefghI04', 'ABcdefghI05'].map((id) => ({ id, title: id })), title: 'Paused Collection', parallel: 2 }),
+    }).then((r) => r.json());
+    let twoActive = false;
+    for (let i = 0; i < 40; i++) {
+      const status = await fetch(`${baseUrl}/api/youtube/status`).then((r) => r.json());
+      if (status.batches.find((batch) => batch.id === cancelledStart.batch.id)?.active === 2) { twoActive = true; break; }
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.equal(twoActive, true, 'Two selected videos should download in parallel');
+    const followingIds = ['ABcdefghI06', 'ABcdefghI07'];
+    const following = await fetch(`${baseUrl}/api/youtube/batch`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ videos: followingIds.map((id) => ({ id, title: id })), title: 'Next group' }),
+    }).then((r) => r.json());
+    assert.equal(following.ok, true);
+    assert.equal(following.batch.status, 'queued');
+    const stop = await fetch(`${baseUrl}/api/youtube/batch/${cancelledStart.batch.id}/cancel`, { method: 'POST' });
+    assert.equal(stop.status, 200);
+    for (let i = 0; i < 100; i++) {
+      const status = await fetch(`${baseUrl}/api/youtube/status`).then((r) => r.json());
+      if (status.batches.find((batch) => batch.id === cancelledStart.batch.id)?.status === 'paused') break;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    const stopped = await fetch(`${baseUrl}/api/youtube/status`).then((r) => r.json());
+    assert.equal(stopped.batches.find((batch) => batch.id === cancelledStart.batch.id).status, 'paused');
+    assert.ok(stopped.batches.find((batch) => batch.id === cancelledStart.batch.id).pending > 0);
+    const savedQueue = JSON.parse(await fs.readFile(path.join(dataDir, 'youtube-download-batches.json'), 'utf8'));
+    assert.equal(savedQueue.batches.find((batch) => batch.id === cancelledStart.batch.id).status, 'paused');
+    const restored = new YoutubeDownloader({ binDir: path.join(dataDir, 'bin') });
+    await restored.initBatches({ targetDir: desktopDir, onComplete: null });
+    assert.equal(restored.getBatches().find((batch) => batch.id === cancelledStart.batch.id).status, 'paused');
+    const resumed = await fetch(`${baseUrl}/api/youtube/batch/${cancelledStart.batch.id}/resume`, { method: 'POST' }).then((r) => r.json());
+    assert.equal(resumed.ok, true);
+    const resumedDone = await waitForBatch(cancelledStart.batch.id);
+    assert.equal(resumedDone.done, 3);
+    const followingDone = await waitForBatch(following.batch.id);
+    assert.equal(followingDone.done, 2);
+    const manyIds = Array.from({ length: 60 }, (_, index) => `LC${String(index).padStart(9, '0')}`);
+    const many = await fetch(`${baseUrl}/api/youtube/batch`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ videos: manyIds.map((id) => ({ id, title: id })), title: 'More than 50 songs', parallel: 2 }),
+    }).then((r) => r.json());
+    assert.equal(many.ok, true);
+    assert.equal(many.batch.total, 60);
+    await fetch(`${baseUrl}/api/youtube/batch/${many.batch.id}/cancel`, { method: 'POST' });
+    for (let i = 0; i < 100; i++) {
+      const status = await fetch(`${baseUrl}/api/youtube/status`).then((r) => r.json());
+      if (status.batches.find((batch) => batch.id === many.batch.id)?.status === 'paused') break;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    const largePaused = await fetch(`${baseUrl}/api/youtube/status`).then((r) => r.json());
+    assert.equal(largePaused.batches.find((batch) => batch.id === many.batch.id).total, 60);
+    assert.ok(largePaused.batches.find((batch) => batch.id === many.batch.id).pending > 0);
+    for (const id of ids) await fs.rm(path.join(desktopDir, `Batch Song [${id}].mp4`), { force: true });
+    for (const id of ['ABcdefghI03', 'ABcdefghI04', 'ABcdefghI05']) await fs.rm(path.join(desktopDir, `Batch Song [${id}].mp4`), { force: true });
+    for (const id of followingIds) await fs.rm(path.join(desktopDir, `Batch Song [${id}].mp4`), { force: true });
+    for (const id of manyIds) await fs.rm(path.join(desktopDir, `Batch Song [${id}].mp4`), { force: true });
+    await fs.rm(mockYtDlp, { force: true });
+  });
+
+  it('loads playlist entries beyond the first 2,000 without repeating earlier videos', { skip: process.platform === 'win32' ? 'Unix test binary mock; covered by macOS build' : false }, async () => {
+    const binDir = path.join(dataDir, 'paging-bin');
+    await fs.mkdir(binDir, { recursive: true });
+    const toolPath = path.join(binDir, 'yt-dlp');
+    await fs.writeFile(toolPath, `#!/usr/bin/env node
+const args = process.argv.slice(2);
+const start = Number(args[args.indexOf('--playlist-start') + 1]);
+const count = start === 1 ? 2000 : 3;
+const entries = Array.from({ length: count }, (_, index) => ({
+  id: 'PG' + String(start + index).padStart(9, '0'), title: 'Song ' + (start + index),
+}));
+process.stdout.write(JSON.stringify({ title: 'Large Playlist', playlist_count: 2003, entries }));
+`, { mode: 0o755 });
+    const downloader = new YoutubeDownloader({ binDir });
+    const link = 'https://www.youtube.com/playlist?list=PLabcdefghijk';
+    const first = await downloader.inspectCollection(link, 1);
+    assert.equal(first.videos.length, 2000);
+    assert.equal(first.totalCount, 2003);
+    assert.equal(first.hasMore, true);
+    const next = await downloader.inspectCollection(link, 2);
+    assert.equal(next.startIndex, 2001);
+    assert.equal(next.videos.length, 3);
+    assert.equal(next.videos[0].id, 'PG000002001');
+    assert.equal(next.totalCount, 2003);
+    assert.equal(next.hasMore, false);
+    assert.notEqual(first.videos.at(-1).id, next.videos[0].id);
+    await assert.rejects(() => downloader.inspectCollection(link, 0), /valid part/);
+  });
+
+  it('pauses on YouTube bot checks, uses an opt-in local browser, and clears only finished results', { skip: process.platform === 'win32' ? 'Unix test binary mock; covered by macOS build' : false }, async () => {
+    const mockYtDlp = path.join(dataDir, 'bin', 'yt-dlp');
+    const script = `#!/bin/sh
+case "$*" in *--ignore-config*) ;; *) echo 'ERROR: App did not isolate downloader config' >&2; exit 1 ;; esac
+case "$*" in
+  *--cookies-from-browser*chrome*) ;;
+  *) echo "ERROR: [youtube] Sign in to confirm you're not a bot. Use --cookies-from-browser" >&2; exit 1 ;;
+esac
+for arg do url="$arg"; done
+id=\${url##*=}
+out="${desktopDir}/Authenticated Song [$id].mp4"
+printf 'MOCK_AUTH_MP4' > "$out"
+echo "STAGEBOX_TITLE:Authenticated Song"
+echo "STAGEBOX_FILE:$out"
+exit 0
+`;
+    await fs.writeFile(mockYtDlp, script, { mode: 0o755 });
+    const initial = await fetch(`${baseUrl}/api/youtube/status`).then((r) => r.json());
+    assert.equal(initial.browserAuth, '');
+    const unsupported = await fetch(`${baseUrl}/api/youtube/auth`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ browser: 'unknown-browser' }),
+    });
+    assert.equal(unsupported.status, 400);
+    const ids = ['AU000000001', 'AU000000002'];
+    const start = await fetch(`${baseUrl}/api/youtube/batch`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ videos: ids.map((id) => ({ id, title: id })), title: 'Sign-in test', parallel: 1 }),
+    }).then((r) => r.json());
+    assert.equal(start.ok, true);
+    let paused;
+    for (let i = 0; i < 100; i++) {
+      const status = await fetch(`${baseUrl}/api/youtube/status`).then((r) => r.json());
+      paused = status.batches.find((batch) => batch.id === start.batch.id);
+      if (paused?.status === 'paused') break;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    assert.equal(paused.status, 'paused');
+    assert.equal(paused.failed, 1);
+    assert.equal(paused.pending, 1);
+    assert.equal(paused.parallel, 1);
+    assert.match(paused.error, /YouTube asked for sign-in/);
+    assert.equal(paused.failedItems[0].id, ids[0]);
+
+    const selected = await fetch(`${baseUrl}/api/youtube/auth`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ browser: 'chrome' }),
+    }).then((r) => r.json());
+    assert.equal(selected.browserAuth, 'chrome');
+    const retry = await fetch(`${baseUrl}/api/youtube/batch/${start.batch.id}/retry`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ videoIds: [ids[0]] }),
+    }).then((r) => r.json());
+    assert.equal(retry.ok, true);
+    let done;
+    for (let i = 0; i < 100; i++) {
+      const status = await fetch(`${baseUrl}/api/youtube/status`).then((r) => r.json());
+      done = status.batches.find((batch) => batch.id === start.batch.id);
+      if (done?.status === 'done') break;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    assert.equal(done.done, 2);
+    assert.equal(done.failed, 0);
+    const cleared = await fetch(`${baseUrl}/api/youtube/clear-results`, { method: 'POST' }).then((r) => r.json());
+    assert.equal(cleared.ok, true);
+    assert.ok(cleared.batchesCleared >= 1);
+    assert.ok(!cleared.batches.some((batch) => batch.id === start.batch.id));
+    const kept = cleared.batches.find((batch) => batch.status === 'paused' && batch.pending > 0);
+    assert.ok(kept);
+    const removed = await fetch(`${baseUrl}/api/youtube/batch/${kept.id}`, { method: 'DELETE' }).then((r) => r.json());
+    assert.equal(removed.ok, true);
+    assert.ok(!removed.batches.some((batch) => batch.id === kept.id));
+    await fetch(`${baseUrl}/api/youtube/auth`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ browser: '' }),
+    });
+    for (const id of ids) await fs.rm(path.join(desktopDir, `Authenticated Song [${id}].mp4`), { force: true });
+    await fs.rm(mockYtDlp, { force: true });
+  });
+
+  it('retries once without browser cookies when the browser database is blocked', { skip: process.platform === 'win32' ? 'Unix test binary mock; covered by macOS build' : false }, async () => {
+    const binDir = path.join(dataDir, 'cookie-fallback-bin');
+    const targetDir = path.join(dataDir, 'cookie-fallback-songs');
+    const logPath = path.join(dataDir, 'cookie-fallback-calls.txt');
+    await fs.mkdir(binDir, { recursive: true });
+    await fs.writeFile(path.join(binDir, 'ffmpeg'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    const mock = `#!/usr/bin/env node
+const fs = require('node:fs');
+const path = require('node:path');
+const args = process.argv.slice(2);
+const browser = args.includes('--cookies-from-browser');
+fs.appendFileSync(${JSON.stringify(logPath)}, browser ? 'browser\\n' : 'anonymous\\n');
+if (browser) {
+  process.stderr.write('ERROR: could not find chrome cookies database in "/Users/test/Library/Application Support/Google/Chrome"\\n');
+  process.exit(1);
+}
+if (args.includes('--dump-single-json')) {
+  process.stdout.write(JSON.stringify({ title: 'Test collection', entries: [{ id: 'FB000000001', title: 'Mock song' }] }));
+  process.exit(0);
+}
+const url = args.at(-1);
+const id = new URL(url).searchParams.get('v');
+const file = path.join(${JSON.stringify(targetDir)}, 'Mock song [' + id + '].mp4');
+fs.writeFileSync(file, 'MOCK_MP4');
+process.stdout.write('STAGEBOX_TITLE:Mock song\\nSTAGEBOX_FILE:' + file + '\\n');
+`;
+    await fs.writeFile(path.join(binDir, 'yt-dlp'), mock, { mode: 0o755 });
+    const authUpdates = [];
+    const downloader = new YoutubeDownloader({ binDir, onAuthUpdate: (auth) => authUpdates.push(auth), batchDelayMinMs: 0, batchDelayMaxMs: 0 });
+    downloader.setBrowserAuth('chrome');
+    const collection = await downloader.inspectCollection('https://www.youtube.com/playlist?list=PLabcdefghijk');
+    assert.equal(collection.videos.length, 1);
+    assert.equal(downloader.browserAuth, '');
+    assert.match(downloader.browserAuthNotice, /Continuing without an account/);
+    assert.equal(authUpdates.at(-1).browserAuth, '');
+
+    await downloader.initBatches({ targetDir, onComplete: async () => null });
+    downloader.setBrowserAuth('chrome');
+    const batch = await downloader.startBatch({ videos: [
+      { id: 'FB000000002', title: 'Second song' },
+      { id: 'FB000000003', title: 'Third song' },
+    ], title: 'Cookie fallback', parallel: 1 });
+    let finished;
+    for (let i = 0; i < 100; i++) {
+      finished = downloader.getBatches().find((item) => item.id === batch.id);
+      if (finished?.status === 'done') break;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    assert.equal(finished.status, 'done');
+    assert.equal(finished.done, 2);
+    assert.equal(finished.failed, 0);
+    assert.equal(downloader.browserAuth, '');
+    assert.deepEqual((await fs.readFile(logPath, 'utf8')).trim().split('\n'), [
+      'browser', 'anonymous', 'browser', 'anonymous', 'anonymous',
+    ]);
   });
 
   it('supports custom MP3/MP4 Background Music list, 7-second break default, In-Line & Shuffle modes', async () => {
@@ -1273,5 +1586,228 @@ exit 0
     assert.ok(restoreRes.state.playlists.some((p) => p.name === 'Backup Setlist'));
     const restoredLyrics = await fetch(`${baseUrl}/api/lyrics/${mp3.id}`).then((r) => r.json());
     assert.equal(restoredLyrics.text, '[00:01.00]Backed up lyric line');
+  });
+
+  it('supports direct YouTube streaming tracks, resolve endpoint, Virtual DJ full-width UI, and Private Video Preview', async () => {
+    // 1. Register & queue a direct YouTube stream track without downloading
+    const streamRes = await fetch(`${baseUrl}/api/youtube/stream-track`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        videoId: 'dQw4w9WgXcQ',
+        title: 'Never Gonna Give You Up (Karaoke Version)',
+        channel: 'SingKing',
+        duration: 213,
+        autoQueue: true,
+        singer: 'Vitalis',
+      }),
+    }).then((r) => r.json());
+
+    assert.equal(streamRes.ok, true);
+    assert.equal(streamRes.track.id, 'yt_dQw4w9WgXcQ');
+    assert.equal(streamRes.track.isYoutubeStream, true);
+    assert.equal(streamRes.track.format, 'YT');
+    assert.equal(streamRes.track.youtubeId, 'dQw4w9WgXcQ');
+    assert.ok(streamRes.queueItem);
+    assert.equal(streamRes.queueItem.singer, 'Vitalis');
+
+    // 2. Show Check must NOT treat a queued YouTube stream track as a missing local file
+    const check = await fetch(`${baseUrl}/api/show-check`).then((r) => r.json());
+    assert.equal(
+      check.missing.some((m) => m.trackId === 'yt_dQw4w9WgXcQ'),
+      false,
+      'YouTube stream tracks should not be flagged as missing files'
+    );
+
+    // 3. Loudness analysis skips YouTube stream tracks cleanly
+    const loudSkip = await fetch(`${baseUrl}/api/tracks/yt_dQw4w9WgXcQ/analyze-loudness`, {
+      method: 'POST',
+    }).then((r) => r.json());
+    assert.equal(loudSkip.skipped, true);
+
+    // 4. Resolve endpoint returns both embedUrl and proxyUrl
+    const resolved = await fetch(`${baseUrl}/api/youtube/resolve/dQw4w9WgXcQ`).then((r) => r.json());
+    assert.equal(resolved.ok, true);
+    assert.match(resolved.embedUrl, /youtube\.com\/embed\/dQw4w9WgXcQ/);
+    assert.equal(resolved.proxyUrl, '/api/youtube/stream/dQw4w9WgXcQ');
+
+    // 5. Rejects invalid YouTube URLs cleanly
+    const badRes = await fetch(`${baseUrl}/api/youtube/stream-track`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: 'https://example.com/not-youtube' }),
+    });
+    assert.equal(badRes.status, 400);
+
+    // 6. Verify v1.6.0 Virtual DJ UI, Private Preview Modal, and TV YouTube Player markup
+    const homeHtml = await fetch(`${baseUrl}/`).then((r) => r.text());
+    const tvHtml = await fetch(`${baseUrl}/tv`).then((r) => r.text());
+    assert.match(homeHtml, /id="dj-workspace"/);
+    assert.match(homeHtml, /id="workspace-splitter"/);
+    assert.match(homeHtml, /id="browser-dock"/);
+    assert.match(homeHtml, /id="selected-track-bar"/);
+    assert.match(homeHtml, /id="modal-preview"/);
+    assert.match(homeHtml, /id="preview-video"/);
+    assert.match(homeHtml, /id="preview-iframe"/);
+    assert.match(homeHtml, /id="btn-preview-mute"/);
+    assert.match(homeHtml, /id="yt-stage-wrap"/);
+    assert.match(homeHtml, /id="dock-yt-search-input"/);
+    assert.match(homeHtml, /id="btn-home-yt-stream"/);
+    assert.match(homeHtml, /id="btn-yt-modal-stream"/);
+    assert.match(tvHtml, /id="tv-yt-player"/);
+  });
+
+  it('supports built-in YouTube sign-in cookies save, --cookies usage, sign-out, and UI controls', async () => {
+    // 1. Initially not signed in
+    const st0 = await fetch(`${baseUrl}/api/youtube/status`).then((r) => r.json());
+    assert.equal(st0.signedIn, false);
+
+    // 2. Rejects invalid empty cookie payload
+    const bad = await fetch(`${baseUrl}/api/youtube/cookies`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cookies: 'not a netscape cookie line' }),
+    });
+    assert.equal(bad.status, 400);
+
+    // 3. Saves valid Netscape YouTube cookies (including #HttpOnly_ lines!) and reports signedIn: true
+    const netscape = [
+      '# Netscape HTTP Cookie File',
+      '.youtube.com\tTRUE\t/\tTRUE\t1999999999\tSAPISID\ttest_sapisid_value',
+      '#HttpOnly_.youtube.com\tTRUE\t/\tTRUE\t1999999999\t__Secure-3PSID\ttest_httponly_psid',
+    ].join('\n');
+    const saved = await fetch(`${baseUrl}/api/youtube/cookies`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cookies: netscape }),
+    }).then((r) => r.json());
+    assert.equal(saved.ok, true);
+    assert.equal(saved.signedIn, true);
+    assert.equal(saved.cookieCount, 2);
+    const savedCookiesRaw = await fs.readFile(path.join(dataDir, 'youtube-cookies.txt'), 'utf8');
+    assert.match(savedCookiesRaw, /#HttpOnly_\.youtube\.com\tTRUE\t\/\tTRUE\t1999999999\t__Secure-3PSID\ttest_httponly_psid/);
+
+    const st1 = await fetch(`${baseUrl}/api/youtube/status`).then((r) => r.json());
+    assert.equal(st1.signedIn, true);
+
+    // 4. Verify yt-dlp receives --cookies <path> when running a search/download (Unix mock)
+    if (process.platform !== 'win32') {
+      const binDir = path.join(dataDir, 'bin');
+      const argsLog = path.join(dataDir, 'ytdlp-cookie-args.log');
+      await fs.mkdir(binDir, { recursive: true });
+      const mockYtDlp = path.join(binDir, 'yt-dlp');
+      await fs.writeFile(
+        mockYtDlp,
+        `#!/bin/sh\necho "$*" > "${argsLog}"\necho '{"entries":[{"id":"cookieVid01","title":"Signed In Karaoke","channel":"SingKing","duration":200}]}'\n`,
+        { mode: 0o755 }
+      );
+      const searchRes = await fetch(`${baseUrl}/api/youtube/search?q=signed+in+karaoke`).then((r) => r.json());
+      assert.equal(searchRes.ok, true);
+      const recordedArgs = await fs.readFile(argsLog, 'utf8');
+      assert.match(recordedArgs, /--cookies\s+.*youtube-cookies\.txt/);
+      await fs.rm(mockYtDlp, { force: true });
+    }
+
+    // 5. Sign out deletes cookies cleanly
+    const cleared = await fetch(`${baseUrl}/api/youtube/cookies`, { method: 'DELETE' }).then((r) => r.json());
+    assert.equal(cleared.ok, true);
+    assert.equal(cleared.signedIn, false);
+    const st2 = await fetch(`${baseUrl}/api/youtube/status`).then((r) => r.json());
+    assert.equal(st2.signedIn, false);
+
+    // 6. Verify Sign-In & Engine Update UI controls exist in index.html
+    const homeHtml = await fetch(`${baseUrl}/`).then((r) => r.text());
+    assert.match(homeHtml, /id="btn-yt-signin"/);
+    assert.match(homeHtml, /id="btn-yt-signout"/);
+    assert.match(homeHtml, /id="btn-yt-import-cookies"/);
+    assert.match(homeHtml, /id="btn-yt-update-engine"/);
+    assert.match(homeHtml, /id="yt-auth-status-pill"/);
+  });
+
+  it('paces batch downloads gently (default 1 at a time + cooldown), pauses after 3 consecutive errors, and auto-updates stale yt-dlp once per day', async () => {
+    const isolatedRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'stagebox-gentle-'));
+    const binDir = path.join(isolatedRoot, 'bin');
+    const outDir = path.join(isolatedRoot, 'out');
+    await fs.mkdir(binDir, { recursive: true });
+    await fs.mkdir(outDir, { recursive: true });
+
+    try {
+      const dl = new YoutubeDownloader({
+        binDir,
+        batchDelayMinMs: 70,
+        batchDelayMaxMs: 90,
+        maxConsecutiveFailures: 3,
+      });
+      await dl.initBatches({ targetDir: outDir, onComplete: async () => null });
+
+      // 1. Auto-update skips when local yt-dlp is not installed yet
+      const skipMissing = await dl.autoUpdateYtDlpIfStale();
+      assert.equal(skipMissing.skipped, true);
+      assert.equal(skipMissing.reason, 'not-installed');
+
+      // 2. When local binary exists, auto-update runs once when stale and then skips while fresh
+      const binName = process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp';
+      await fs.writeFile(path.join(binDir, binName), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+      let updateCalls = 0;
+      const firstRun = await dl.autoUpdateYtDlpIfStale({
+        maxAgeMs: 60_000,
+        updater: async () => {
+          updateCalls += 1;
+          return { version: '2026.12.11' };
+        },
+      });
+      assert.equal(firstRun.updated, true);
+      assert.equal(firstRun.version, '2026.12.11');
+      assert.equal(updateCalls, 1);
+
+      const secondRun = await dl.autoUpdateYtDlpIfStale({
+        maxAgeMs: 60_000,
+        updater: async () => {
+          updateCalls += 1;
+          return { version: '2026.12.12' };
+        },
+      });
+      assert.equal(secondRun.skipped, true);
+      assert.equal(secondRun.reason, 'recent');
+      assert.equal(updateCalls, 1);
+
+      const tools = await dl.getToolStatus();
+      assert.equal(tools.ytdlpVersion, '2026.12.11');
+
+      // 3. Default parallel === 1, paced delay between videos, and automatic pause after 3 consecutive errors
+      const timestamps = [];
+      dl.startDownload = ({ url, onSettled }) => {
+        timestamps.push(Date.now());
+        const job = { status: 'error', error: 'HTTP Error 429: Too Many Requests', needsSignIn: false };
+        setTimeout(() => onSettled?.(job), 5);
+        return job;
+      };
+
+      const started = await dl.startBatch({
+        title: 'Gentle Test Batch',
+        videos: [
+          { id: 'GENTLE00001', title: 'Song 1' },
+          { id: 'GENTLE00002', title: 'Song 2' },
+          { id: 'GENTLE00003', title: 'Song 3' },
+          { id: 'GENTLE00004', title: 'Song 4' },
+        ],
+      });
+      assert.equal(started.parallel, 1, 'Batch downloads should default to 1 video at a time');
+
+      let finalBatch = null;
+      for (let i = 0; i < 40; i++) {
+        await new Promise((r) => setTimeout(r, 30));
+        finalBatch = dl.getBatches().find((b) => b.id === started.id);
+        if (finalBatch && finalBatch.status === 'paused') break;
+      }
+      assert.equal(finalBatch.status, 'paused', 'Batch should auto-pause after 3 consecutive failures');
+      assert.equal(finalBatch.failed, 3);
+      assert.equal(finalBatch.pending, 1, '4th video should remain pending instead of failing');
+      assert.match(finalBatch.error, /3 consecutive download errors/);
+      assert.equal(timestamps.length, 3);
+      assert.ok(timestamps[1] - timestamps[0] >= 55, 'Expected gentle cooldown pause between videos');
+    } finally {
+      await fs.rm(isolatedRoot, { recursive: true, force: true });
+    }
   });
 });

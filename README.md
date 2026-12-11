@@ -4,6 +4,8 @@ A **100% local, zero-subscription desktop karaoke app** for **macOS** and **Wind
 
 **Download v1.2.0 (free):** [Windows 10/11](https://github.com/VironVirus/stagebox-karaoke/releases/download/v1.2.0/StageBox.Karaoke.Setup.1.2.0.exe) · [MacBook or Mac desktop](https://github.com/VironVirus/stagebox-karaoke/releases/download/v1.2.0/StageBox.Karaoke-1.2.0-universal.dmg)
 
+Version 1.5.1 is built locally but has not yet been published on the download page. Its YouTube window can optionally use a browser already signed in to YouTube for downloads on the host computer; StageBox does not save browser cookies and the option is off by default. If macOS blocks the selected browser's sign-in, StageBox retries once without it and turns that option off for the session. A YouTube bot check pauses an import instead of failing every remaining video. Clear finished results or remove individual old import histories without deleting saved files. Playlist/channel paging, queued groups, quality options, and failed-video retries remain available. Download only videos you are permitted to use.
+
 ## Desktop Installers (`dist/`)
 
 ### Free download page

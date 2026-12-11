@@ -31,6 +31,7 @@ const DOWNLOAD_PAGE = 'https://apps.consolish.com/stagebox.html';
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
 let serverInstance = null;
+let downloaderInstance = null;
 let serverPort = 3456;
 let karaokeFolderPath = '';
 let logFilePath = '';
@@ -619,6 +620,18 @@ function registerIpcHandlers() {
     return karaokeFolderPath ? shell.openPath(karaokeFolderPath) : '';
   });
 
+  ipcMain.handle('desktop:youtube-signin', async () => {
+    await shell.openExternal('https://www.youtube.com/');
+    return { ok: true, openedExternal: true };
+  });
+
+  ipcMain.handle('desktop:youtube-signout', async () => {
+    if (downloaderInstance) {
+      await downloaderInstance.clearSavedCookies();
+    }
+    return { ok: true, signedIn: false };
+  });
+
   ipcMain.on('desktop:tray-playback', (_event, snapshot) => {
     if (!snapshot || typeof snapshot !== 'object') return;
     const nextTitle = String(snapshot.title || '');
@@ -682,9 +695,40 @@ app.whenReady().then(async () => {
     callback(allowed.has(permission));
   });
 
+  // Ensure YouTube embedded iframe streams send a clean Referer (prevents Error 153 on localhost)
+  session.defaultSession.webRequest.onBeforeSendHeaders(
+    {
+      urls: [
+        'https://www.youtube.com/embed/*',
+        'https://www.youtube-nocookie.com/embed/*',
+        'https://www.youtube.com/youtubei/*',
+        'https://www.youtube-nocookie.com/youtubei/*',
+      ],
+    },
+    (details, callback) => {
+      const headers = { ...details.requestHeaders };
+      if (!headers.Referer || /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?\//i.test(headers.Referer)) {
+        headers.Referer = 'https://apps.consolish.com/';
+      }
+      callback({ requestHeaders: headers });
+    }
+  );
+
   const dataDir = path.join(app.getPath('userData'), 'data');
   logFilePath = path.join(dataDir, 'stagebox.log');
-  const { server, store, defaultFolderPath } = await createKaraokeServer({ dataDir });
+  const { server, store, defaultFolderPath, downloader } = await createKaraokeServer({ dataDir });
+  downloaderInstance = downloader;
+  // Quietly refresh bundled yt-dlp once per day in the background so YouTube format changes don't break downloads
+  setTimeout(() => {
+    downloader
+      .autoUpdateYtDlpIfStale()
+      .then((res) => {
+        if (res?.updated) appendLog('INFO', `Updated yt-dlp download engine to ${res.version}`);
+      })
+      .catch((err) => {
+        appendLog('WARN', `Background yt-dlp refresh skipped: ${err?.message || err}`);
+      });
+  }, 8000);
   if (!store.state.settings.remotePin) {
     store.updateSettings({ remotePin: String(randomInt(100000, 1000000)) });
     await store.save();

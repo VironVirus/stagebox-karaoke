@@ -13,6 +13,8 @@ contextBridge.exposeInMainWorld('stageboxDesktop', {
   openDisplaySettings: () => ipcRenderer.invoke('desktop:open-display-settings'),
   openDataFolder: () => ipcRenderer.invoke('desktop:open-data-folder'),
   openKaraokeFolder: () => ipcRenderer.invoke('desktop:open-karaoke-folder'),
+  youtubeSignIn: () => ipcRenderer.invoke('desktop:youtube-signin'),
+  youtubeSignOut: () => ipcRenderer.invoke('desktop:youtube-signout'),
   updateTrayPlayback: (snapshot) => ipcRenderer.send('desktop:tray-playback', snapshot),
   setDesktopPreferences: (prefs) => ipcRenderer.invoke('desktop:set-preferences', prefs),
   getDiagnostics: () => ipcRenderer.invoke('desktop:get-diagnostics'),
