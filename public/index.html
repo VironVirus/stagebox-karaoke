@@ -99,6 +99,7 @@
             <div id="stage-frame" class="stage-frame">
               <!-- Unified HTML5 Video/Audio Player -->
               <video id="media-player" class="stage-video is-hidden" playsinline crossorigin="anonymous"></video>
+              <video id="media-preloader" preload="auto" muted playsinline crossorigin="anonymous" style="display:none" aria-hidden="true"></video>
 
               <!-- Direct YouTube Stream Embed Player (Bypasses Download Limits) -->
               <div id="yt-stage-wrap" class="yt-stage-wrap is-hidden">
@@ -831,6 +832,14 @@
 
               <label class="toggle-row">
                 <div>
+                  <strong>Show Singer Rotation Board on TV (Titles Hidden)</strong>
+                  <span>Displays "Next Up: Maya" and upcoming singers on TV while keeping song titles private</span>
+                </div>
+                <input id="chk-tv-rotation-board" type="checkbox" checked />
+              </label>
+
+              <label class="toggle-row">
+                <div>
                   <strong>Show "Scan to Join" QR on TV Idle Screen</strong>
                   <span>Lets guests scan the TV between sets to browse the songbook on their phone</span>
                 </div>
@@ -930,6 +939,14 @@
                   </div>
                   <input id="chk-guest-requests" type="checkbox" checked />
                 </label>
+
+                <label class="toggle-row" style="margin-top: 2px">
+                  <div>
+                    <strong>Allow Guest YouTube Stream Requests</strong>
+                    <span>Guests can search YouTube on their phones and request a song to stream after you approve it</span>
+                  </div>
+                  <input id="chk-guest-youtube-requests" type="checkbox" checked />
+                </label>
               </div>
             </div>
 
@@ -975,7 +992,8 @@
             <span style="font-size: 12.5px; color: var(--text-secondary)">
               Supports synced <code>.lrc</code>, <code>.srt</code>, <code>.vtt</code>, or plain text lyrics.
             </span>
-            <div style="display: flex; gap: 6px">
+            <div style="display: flex; gap: 6px; flex-wrap: wrap">
+              <button id="btn-auto-find-lyrics" class="btn btn-primary btn-sm" type="button" title="Search LRCLIB for synced lyrics automatically">Auto-Find Lyrics (LRCLIB)</button>
               <button id="btn-load-lyric-file" class="btn btn-secondary btn-sm">Load .lrc / .srt</button>
               <button id="btn-stamp-line" class="btn btn-cyan btn-sm" title="Stamp current playback timestamp onto current line">
                 + Stamp Time
@@ -1312,6 +1330,13 @@
               </label>
               <label class="toggle-row">
                 <div>
+                  <strong>Auto-Fetch Synced Lyrics for MP3s (LRCLIB)</strong>
+                  <span>Automatically finds and saves synced lyrics when playing MP3s without lyrics</span>
+                </div>
+                <input id="set-auto-lyrics" type="checkbox" checked />
+              </label>
+              <label class="toggle-row">
+                <div>
                   <strong>Fun Mic Scoring Card (with Live Mic)</strong>
                   <span>Shows a fun celebration score &amp; star rating on TV after singing with Live Mic</span>
                 </div>
@@ -1340,6 +1365,13 @@
                   <span>Turn off for clean edge-to-edge video</span>
                 </div>
                 <input id="set-tv-now" type="checkbox" checked />
+              </label>
+              <label class="toggle-row">
+                <div>
+                  <strong>Show Singer Rotation Board on TV (Titles Hidden)</strong>
+                  <span>Shows "Next Up: Maya" on TV while keeping song titles private</span>
+                </div>
+                <input id="set-tv-rotation-board" type="checkbox" checked />
               </label>
               <label class="toggle-row">
                 <div>

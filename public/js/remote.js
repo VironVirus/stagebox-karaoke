@@ -9,6 +9,8 @@ const rState = {
   queue: [],
   requests: [],
   requestedTrackIds: new Set(),
+  requestedYoutubeIds: new Set(),
+  guestYtResults: [],
   playlists: [],
   settings: { tvSpoilerFree: true, hasPin: false, allowGuestRequests: true, bgMusicOnlyBetweenSongs: true },
   playback: {
@@ -82,6 +84,11 @@ const el = {
   libList: document.getElementById('r-lib-list'),
   guestReqBar: document.getElementById('r-guest-req-bar'),
   guestName: document.getElementById('r-guest-name'),
+  guestYtBox: document.getElementById('r-guest-yt-box'),
+  guestYtQuery: document.getElementById('r-guest-yt-query'),
+  guestYtSearch: document.getElementById('r-guest-yt-search'),
+  guestYtClear: document.getElementById('r-guest-yt-clear'),
+  guestYtResults: document.getElementById('r-guest-yt-results'),
   ytBox: document.getElementById('r-yt-box'),
   ytUrl: document.getElementById('r-yt-url'),
   ytFmt: document.getElementById('r-yt-fmt'),
@@ -214,7 +221,7 @@ function applyState(data) {
   rState.tracks.clear();
   for (const t of data.tracks || []) rState.tracks.set(t.id, t);
   rState.queue = (data.queue || []).filter((q) => rState.tracks.has(q.trackId));
-  rState.requests = (data.requests || []).filter((r) => rState.tracks.has(r.trackId));
+  rState.requests = (data.requests || []).filter((r) => r.type === 'youtube' || rState.tracks.has(r.trackId));
   rState.playlists = data.playlists || [];
   if (data.settings) rState.settings = { ...rState.settings, ...data.settings };
   if (data.playback) rState.playback = { ...rState.playback, ...data.playback };
@@ -233,6 +240,12 @@ function applyState(data) {
   }
   if (isViewOnly && el.guestReqBar) {
     el.guestReqBar.style.display = rState.settings.allowGuestRequests !== false ? 'flex' : 'none';
+  }
+  if (isViewOnly && el.guestYtBox) {
+    const ytReqAllowed =
+      rState.settings.allowGuestRequests !== false &&
+      rState.settings.allowGuestYoutubeRequests !== false;
+    el.guestYtBox.style.display = ytReqAllowed ? 'flex' : 'none';
   }
   if (el.reactionsBar) {
     el.reactionsBar.style.display = rState.settings.tvShowReactions === false ? 'none' : 'flex';
@@ -384,13 +397,16 @@ function renderRemoteRequests() {
   if (el.requestsTitle) el.requestsTitle.textContent = `Guest Requests (${rState.requests.length})`;
   el.requestsList.innerHTML = rState.requests
     .map((req) => {
-      const t = rState.tracks.get(req.trackId);
-      if (!t) return '';
+      const isYt = req.type === 'youtube';
+      const t = !isYt ? rState.tracks.get(req.trackId) : null;
+      if (!isYt && !t) return '';
+      const title = isYt ? req.title || `YouTube (${req.youtubeId})` : t.title;
+      const artist = isYt ? req.artist || 'YouTube Stream' : t.artist;
       return `
         <div class="request-row">
           <div class="item-meta">
-            <div class="item-title" style="font-size:12.5px">${escapeHtml(t.title)}</div>
-            <div class="item-sub">${escapeHtml(t.artist)}${req.singer ? ` &bull; 🎤 ${escapeHtml(req.singer)}` : ''}</div>
+            <div class="item-title" style="font-size:12.5px">${isYt ? '<span class="format-pill yt" style="margin-right:5px">YT</span>' : ''}${escapeHtml(title)}</div>
+            <div class="item-sub">${escapeHtml(artist)}${req.singer ? ` &bull; 🎤 ${escapeHtml(req.singer)}` : ''}</div>
           </div>
           <div class="item-actions">
             <button class="btn btn-cyan btn-sm" data-rreq-approve="${escapeHtml(req.requestId)}">&#10003;</button>
@@ -595,7 +611,7 @@ function renderLibrary() {
 
   el.libList.innerHTML = list
     .map((t) => {
-      const fmtClass = t.mediaType === 'video' ? 'mp4' : 'mp3';
+      const fmtClass = t.isYoutubeStream ? 'yt' : t.mediaType === 'video' ? 'mp4' : 'mp3';
       return `
         <div class="track-item">
           <div class="item-meta">
@@ -1126,6 +1142,102 @@ function renderRemoteDownloads(jobs = []) {
     })
     .join('');
 }
+
+// Guest YouTube search & stream request
+function renderGuestYoutubeResults() {
+  if (!el.guestYtResults) return;
+  const results = rState.guestYtResults || [];
+  if (el.guestYtClear) el.guestYtClear.style.display = results.length > 0 ? 'inline-flex' : 'none';
+  if (!results.length) {
+    el.guestYtResults.innerHTML = '';
+    return;
+  }
+  el.guestYtResults.innerHTML = results
+    .map((item) => {
+      const requested = rState.requestedYoutubeIds.has(item.id);
+      const dur = Number(item.duration) > 0 ? ` &bull; ${formatTime(item.duration)}` : '';
+      return `
+        <div class="track-item" style="padding:6px 8px;background:rgba(0,0,0,0.28);border-radius:9px">
+          ${item.thumbnail ? `<img src="${escapeHtml(item.thumbnail)}" alt="" style="width:48px;height:34px;object-fit:cover;border-radius:6px;flex-shrink:0" loading="lazy" />` : ''}
+          <div class="item-meta">
+            <div class="item-title" style="font-size:12px">${escapeHtml(item.title)}</div>
+            <div class="item-sub" style="font-size:11px"><span class="format-pill yt">YT</span> ${escapeHtml(item.channel || 'YouTube')}${dur}</div>
+          </div>
+          <div class="item-actions">
+            <button class="btn ${requested ? 'btn-secondary' : 'btn-cyan'} btn-sm" data-ryt-req="${escapeHtml(item.id)}" type="button">${requested ? 'Requested ✓' : '+ Request'}</button>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+async function runGuestYoutubeSearch() {
+  const q = (el.guestYtQuery?.value || '').trim();
+  if (!q) return toast('Type a song name to search YouTube', 'error');
+  if (el.guestYtSearch) {
+    el.guestYtSearch.disabled = true;
+    el.guestYtSearch.textContent = '…';
+  }
+  try {
+    const res = await fetch(`/api/youtube/search?guest=1&limit=6&q=${encodeURIComponent(q)}`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'YouTube search failed');
+    rState.guestYtResults = Array.isArray(data.results) ? data.results : [];
+    renderGuestYoutubeResults();
+    if (!rState.guestYtResults.length) toast('No YouTube results found — try adding "karaoke"');
+  } catch (err) {
+    toast(err.message || 'YouTube search failed', 'error');
+  } finally {
+    if (el.guestYtSearch) {
+      el.guestYtSearch.disabled = false;
+      el.guestYtSearch.textContent = 'Search';
+    }
+  }
+}
+
+el.guestYtSearch?.addEventListener('click', runGuestYoutubeSearch);
+el.guestYtQuery?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    runGuestYoutubeSearch();
+  }
+});
+el.guestYtClear?.addEventListener('click', () => {
+  rState.guestYtResults = [];
+  if (el.guestYtQuery) el.guestYtQuery.value = '';
+  renderGuestYoutubeResults();
+});
+el.guestYtResults?.addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-ryt-req]');
+  if (!btn) return;
+  const videoId = btn.dataset.rytReq;
+  const item = (rState.guestYtResults || []).find((r) => r.id === videoId);
+  if (!item) return;
+  const guestName = (el.guestName?.value || '').trim();
+  try {
+    const res = await fetch('/api/requests', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        type: 'youtube',
+        videoId: item.id,
+        title: item.title,
+        channel: item.channel || 'YouTube',
+        duration: item.duration || null,
+        thumbnail: item.thumbnail || '',
+        singer: guestName,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Could not submit YouTube request');
+    rState.requestedYoutubeIds.add(item.id);
+    renderGuestYoutubeResults();
+    toast('YouTube song requested! Waiting for host approval.', 'accent');
+  } catch (err) {
+    toast(err.message || 'Could not submit YouTube request', 'error');
+  }
+});
 
 // Library actions
 el.ytGo.addEventListener('click', async () => {

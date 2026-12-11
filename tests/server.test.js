@@ -21,6 +21,7 @@ import { selectNextBgTrack } from '../public/js/bg-music.js';
 import { parseVolumeDetectOutput, computeNormalizationGain } from '../lib/loudness.js';
 import { MicScoreTracker, computeFinalKaraokeScore } from '../public/js/scoring.js';
 import { parseLyricsAuto, getActiveLyricIndex } from '../public/js/lyrics.js';
+import { cleanLyricsQueryText, extractSearchFields, lookupLyricsFromLrclib } from '../lib/lyrics-lookup.js';
 
 /** Builds a minimal valid ID3v2.3 header with TIT2, TPE1, USLT, and APIC frames */
 function buildSyntheticMp3WithId3({ title, artist, lyrics }) {
@@ -1808,6 +1809,230 @@ process.stdout.write('STAGEBOX_TITLE:Mock song\\nSTAGEBOX_FILE:' + file + '\\n')
       assert.ok(timestamps[1] - timestamps[0] >= 55, 'Expected gentle cooldown pause between videos');
     } finally {
       await fs.rm(isolatedRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('supports Show Night upgrades 4-8: automatic LRCLIB lyrics, per-song audio prefs, TV rotation board, preloading, and guest YouTube stream requests', async () => {
+    // 4a. Unit test karaoke title cleanup & LRCLIB candidate ranking
+    assert.equal(
+      cleanLyricsQueryText('Adele - Hello (Karaoke Version) [dQw4w9WgXcQ]'),
+      'Adele - Hello'
+    );
+    const fields = extractSearchFields({
+      title: 'Queen - Bohemian Rhapsody (Sing King Karaoke)',
+      artist: 'Sing King',
+    });
+    assert.equal(fields.artistName, 'Queen');
+    assert.equal(fields.trackName, 'Bohemian Rhapsody');
+
+    const mockFetch = async (url) => {
+      if (url.includes('/api/get')) {
+        return { ok: false, status: 404, json: async () => null };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => [
+          {
+            trackName: 'Bohemian Rhapsody',
+            artistName: 'Queen',
+            duration: 354,
+            plainLyrics: 'Is this the real life?',
+            syncedLyrics: '',
+          },
+          {
+            trackName: 'Bohemian Rhapsody',
+            artistName: 'Queen',
+            duration: 355,
+            plainLyrics: 'Is this the real life?',
+            syncedLyrics: '[00:01.00]Is this the real life?\n[00:04.50]Is this just fantasy?',
+          },
+        ],
+      };
+    };
+    const lrcMatch = await lookupLyricsFromLrclib(
+      { title: 'Queen - Bohemian Rhapsody (Karaoke Version)', artist: 'Sing King', duration: 355 },
+      { fetchImpl: mockFetch }
+    );
+    assert.equal(lrcMatch.found, true);
+    assert.equal(lrcMatch.synced, true);
+    assert.equal(lrcMatch.format, 'lrc');
+    assert.match(lrcMatch.text, /\[00:01\.00\]Is this the real life/);
+
+    // 4b. End-to-end server test with injected lyricsLookupFn for automatic MP3 lyrics + manual lookup
+    const isolatedDir = await fs.mkdtemp(path.join(os.tmpdir(), 'stagebox-shownight-'));
+    const isolatedData = path.join(isolatedDir, 'data');
+    const isolatedMedia = path.join(isolatedDir, 'media');
+    await fs.mkdir(isolatedMedia, { recursive: true });
+    await fs.writeFile(path.join(isolatedMedia, 'Adele - Hello (Karaoke).mp3'), Buffer.from('FAKE_MP3_DATA'));
+
+    let lookupCalls = 0;
+    const isolatedSrv = await createKaraokeServer({
+      dataDir: isolatedData,
+      defaultFolderDir: isolatedMedia,
+      batchDelayMinMs: 0,
+      batchDelayMaxMs: 0,
+      lyricsLookupFn: async ({ title, artist }) => {
+        lookupCalls += 1;
+        return {
+          found: true,
+          source: 'lrclib',
+          synced: true,
+          format: 'lrc',
+          text: `[00:05.00]Hello from the other side (${artist || title})`,
+          matchedTitle: 'Hello',
+          matchedArtist: 'Adele',
+        };
+      },
+    });
+    const isoPort = await new Promise((resolve) => {
+      isolatedSrv.server.listen(0, '127.0.0.1', () => resolve(isolatedSrv.server.address().port));
+    });
+    const isoUrl = `http://127.0.0.1:${isoPort}`;
+
+    try {
+      const initState = await fetch(`${isoUrl}/api/state`).then((r) => r.json());
+      const mp3Track = initState.tracks.find((t) => t.mediaType === 'audio');
+      assert.ok(mp3Track, 'Expected test MP3 track in isolated library');
+
+      // Automatic lyrics lookup on GET /api/lyrics/:id?auto=1 saves lyrics to store
+      const autoLyr = await fetch(`${isoUrl}/api/lyrics/${encodeURIComponent(mp3Track.id)}?auto=1`).then((r) => r.json());
+      assert.equal(autoLyr.source, 'lrclib');
+      assert.equal(autoLyr.synced, true);
+      assert.match(autoLyr.text, /Hello from the other side/);
+      assert.equal(lookupCalls, 1);
+
+      // Second GET serves cached custom lyrics without hitting LRCLIB again
+      const cachedLyr = await fetch(`${isoUrl}/api/lyrics/${encodeURIComponent(mp3Track.id)}?auto=1`).then((r) => r.json());
+      assert.equal(cachedLyr.source, 'custom');
+      assert.equal(lookupCalls, 1);
+
+      // Manual POST /api/lyrics/:id/lookup endpoint
+      const manualLyr = await fetch(`${isoUrl}/api/lyrics/${encodeURIComponent(mp3Track.id)}/lookup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ save: false }),
+      }).then((r) => r.json());
+      assert.equal(manualLyr.ok, true);
+      assert.equal(manualLyr.found, true);
+      assert.equal(lookupCalls, 2);
+
+      // 5. Remember Key, Tempo & Vocal Cut per song + include in Backup/Restore
+      const savedPrefs = await fetch(`${isoUrl}/api/tracks/${encodeURIComponent(mp3Track.id)}/audio-prefs`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ semitones: -2, tempo: 0.95, vocalCut: 70 }),
+      }).then((r) => r.json());
+      assert.equal(savedPrefs.ok, true);
+      assert.equal(savedPrefs.prefs.semitones, -2);
+      assert.equal(savedPrefs.prefs.tempo, 0.95);
+      assert.equal(savedPrefs.prefs.vocalCut, 70);
+
+      const stWithPrefs = await fetch(`${isoUrl}/api/state`).then((r) => r.json());
+      assert.equal(stWithPrefs.trackAudioPrefs[mp3Track.id].semitones, -2);
+      assert.equal(stWithPrefs.trackAudioPrefs[mp3Track.id].tempo, 0.95);
+      assert.equal(stWithPrefs.trackAudioPrefs[mp3Track.id].vocalCut, 70);
+
+      const backup = await fetch(`${isoUrl}/api/backup`).then((r) => r.json());
+      assert.equal(backup.trackAudioPrefs[mp3Track.id].semitones, -2);
+
+      // Reset to defaults clears stored override cleanly
+      const resetPrefs = await fetch(`${isoUrl}/api/tracks/${encodeURIComponent(mp3Track.id)}/audio-prefs`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ semitones: 0, tempo: 1, vocalCut: 0 }),
+      }).then((r) => r.json());
+      assert.equal(resetPrefs.prefs.isDefault, true);
+
+      // Restore backup brings back saved per-song audio prefs
+      await fetch(`${isoUrl}/api/restore`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(backup),
+      });
+      const stRestored = await fetch(`${isoUrl}/api/state`).then((r) => r.json());
+      assert.equal(stRestored.trackAudioPrefs[mp3Track.id].vocalCut, 70);
+
+      // 6 & 7. Settings toggles + HTML structure for TV Rotation Board & Video Preloading
+      const setRes = await fetch(`${isoUrl}/api/settings`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          tvShowRotationBoard: true,
+          autoLyricsLookup: true,
+          allowGuestYoutubeRequests: true,
+        }),
+      }).then((r) => r.json());
+      assert.equal(setRes.settings.tvShowRotationBoard, true);
+      assert.equal(setRes.settings.autoLyricsLookup, true);
+      assert.equal(setRes.settings.allowGuestYoutubeRequests, true);
+
+      const [stageHtml, hostHtml, remoteHtml] = await Promise.all([
+        fetch(`${isoUrl}/tv`).then((r) => r.text()),
+        fetch(`${isoUrl}/`).then((r) => r.text()),
+        fetch(`${isoUrl}/remote`).then((r) => r.text()),
+      ]);
+      assert.match(stageHtml, /id="tv-rotation-pill"/);
+      assert.match(stageHtml, /id="tv-rotation-board"/);
+      assert.match(stageHtml, /id="tv-video-preload"/);
+      assert.match(hostHtml, /id="media-preloader"/);
+      assert.match(hostHtml, /id="btn-auto-find-lyrics"/);
+      assert.match(hostHtml, /id="chk-tv-rotation-board"/);
+      assert.match(hostHtml, /id="chk-guest-youtube-requests"/);
+      assert.match(remoteHtml, /id="r-guest-yt-box"/);
+      assert.match(remoteHtml, /id="r-guest-yt-query"/);
+
+      // 8. Guest YouTube Stream Requests -> Host Approves -> Queued as Direct YouTube Stream
+      const reqRes = await fetch(`${isoUrl}/api/requests`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: 'youtube',
+          videoId: 'dQw4w9WgXcQ',
+          title: 'Never Gonna Give You Up (Karaoke)',
+          channel: 'Sing King',
+          duration: 213,
+          singer: 'Maya',
+        }),
+      });
+      assert.equal(reqRes.status, 201);
+      const reqBody = await reqRes.json();
+      assert.equal(reqBody.ok, true);
+      assert.equal(reqBody.request.type, 'youtube');
+      assert.equal(reqBody.request.youtubeId, 'dQw4w9WgXcQ');
+      assert.equal(reqBody.request.singer, 'Maya');
+
+      // Duplicate submission returns 200 duplicate: true
+      const dupRes = await fetch(`${isoUrl}/api/requests`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: 'youtube',
+          videoId: 'dQw4w9WgXcQ',
+          title: 'Never Gonna Give You Up (Karaoke)',
+          singer: 'maya',
+        }),
+      });
+      assert.equal(dupRes.status, 200);
+      assert.equal((await dupRes.json()).duplicate, true);
+
+      // Approving creates the yt_dQw4w9WgXcQ direct stream track and queues it
+      const appRes = await fetch(`${isoUrl}/api/requests/${encodeURIComponent(reqBody.request.requestId)}/approve`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ playNext: false }),
+      }).then((r) => r.json());
+      assert.equal(appRes.ok, true);
+      assert.equal(appRes.track.id, 'yt_dQw4w9WgXcQ');
+      assert.equal(appRes.track.isYoutubeStream, true);
+      assert.equal(appRes.track.format, 'YT');
+      assert.equal(appRes.queueItem.trackId, 'yt_dQw4w9WgXcQ');
+      assert.equal(appRes.queueItem.singer, 'Maya');
+      assert.equal(appRes.requests.length, 0);
+    } finally {
+      isolatedSrv.folderWatcher.closeAll();
+      await new Promise((resolve) => isolatedSrv.server.close(resolve));
+      await fs.rm(isolatedDir, { recursive: true, force: true });
     }
   });
 });

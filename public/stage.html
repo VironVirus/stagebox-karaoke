@@ -110,12 +110,90 @@
         color: #46eeeb;
         font-size: 11.5px;
       }
+      .stage-video {
+        transition: opacity 0.18s ease;
+      }
+      .tv-rotation-pill {
+        gap: 8px;
+        border-color: rgba(245, 158, 11, 0.35);
+        background: rgba(12, 15, 24, 0.78);
+      }
+      .tv-rotation-pill .rot-tag {
+        color: #fbbf24;
+        font-weight: 800;
+        font-size: 11px;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+      }
+      .tv-rotation-pill .rot-names {
+        color: #fff;
+        font-weight: 700;
+        font-size: 13px;
+      }
+      .tv-rotation-pill .rot-later {
+        color: var(--text-secondary);
+        font-weight: 500;
+      }
+      .tv-rotation-board {
+        margin-top: 16px;
+        padding: 12px 18px;
+        border-radius: 16px;
+        background: rgba(255, 255, 255, 0.05);
+        border: 1px solid rgba(245, 158, 11, 0.28);
+        backdrop-filter: blur(12px);
+        max-width: min(560px, 88vw);
+      }
+      .tv-rotation-board-head {
+        font-size: 11px;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.09em;
+        color: #fbbf24;
+        margin-bottom: 8px;
+      }
+      .tv-rotation-chips {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 8px;
+      }
+      .tv-rotation-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 13px;
+        border-radius: 99px;
+        background: rgba(255, 255, 255, 0.07);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        font-size: 14px;
+        font-weight: 700;
+        color: #fff;
+      }
+      .tv-rotation-chip.first {
+        background: rgba(245, 158, 11, 0.18);
+        border-color: rgba(245, 158, 11, 0.45);
+        color: #fde68a;
+      }
+      .tv-rotation-chip .slot-num {
+        font-size: 11px;
+        opacity: 0.7;
+      }
+      .tv-cd-rotation {
+        margin-top: 14px;
+        font-size: 13px;
+        color: var(--text-secondary);
+        display: none;
+      }
+      .tv-cd-rotation strong {
+        color: #fde68a;
+      }
     </style>
   </head>
   <body>
     <div class="tv-root">
       <div id="tv-stage" class="stage-frame tv-stage">
         <video id="tv-video" class="stage-video is-hidden" muted playsinline></video>
+        <video id="tv-video-preload" class="stage-video is-hidden" muted playsinline preload="auto" aria-hidden="true"></video>
         <div id="tv-yt-player" class="yt-stage-wrap is-hidden"><div id="tv-yt-mount" class="yt-stage-mount"></div></div>
 
         <div id="tv-audio-stage" class="audio-stage is-hidden">
@@ -145,6 +223,11 @@
             <span style="color: var(--accent-cyan); font-weight: 700; font-size: 11px">UP NEXT</span>
             <span id="tv-next-label" class="truncate"></span>
           </div>
+          <!-- Singer Rotation Pill (shows upcoming singer names ONLY — song titles stay hidden!) -->
+          <div id="tv-rotation-pill" class="hud-pill tv-rotation-pill is-hidden">
+            <span class="rot-tag">Next Up</span>
+            <span id="tv-rotation-pill-names" class="rot-names truncate"></span>
+          </div>
         </div>
 
         <div id="tv-empty" class="stage-empty">
@@ -159,6 +242,10 @@
           <p id="tv-empty-sub">Drag this window onto your HDMI TV and press <strong>F</strong> for fullscreen. Only the active performance plays here — your queue stays completely private.</p>
           <div id="tv-empty-privacy" class="tv-privacy-badge">Spoiler-Free Mode Active &bull; Upcoming Songs Hidden</div>
           <div id="tv-bg-pill" class="tv-privacy-badge" style="display: none; background: rgba(255, 46, 99, 0.14); border-color: rgba(255, 46, 99, 0.34); color: #ff8aa8"></div>
+          <div id="tv-rotation-board" class="tv-rotation-board" style="display: none">
+            <div class="tv-rotation-board-head">🎤 Singer Rotation (Song Titles Hidden)</div>
+            <div id="tv-rotation-chips" class="tv-rotation-chips"></div>
+          </div>
           <div id="tv-join-qr-card" class="tv-join-qr-card" style="display: none">
             <div id="tv-join-qr-box" class="tv-join-qr-box"></div>
             <div class="tv-join-qr-meta">
@@ -181,6 +268,7 @@
           <h2 id="tv-cd-title" class="countdown-title">Next Performance Starting…</h2>
           <p id="tv-cd-artist" class="countdown-artist"></p>
           <div id="tv-cd-singer" class="singer-badge" style="display: none; font-size: 15px; padding: 6px 18px"></div>
+          <div id="tv-cd-rotation" class="tv-cd-rotation"></div>
           <div id="tv-cd-bg-pill" class="tv-privacy-badge" style="display: none; background: rgba(255, 46, 99, 0.14); border-color: rgba(255, 46, 99, 0.34); color: #ff8aa8"></div>
         </div>
 
@@ -202,7 +290,9 @@
       import { YoutubeStagePlayer } from '/js/youtube-player.js';
 
       const channel = new BroadcastChannel('stagebox-karaoke');
-      const video = document.getElementById('tv-video');
+      let video = document.getElementById('tv-video');
+      let preloadVideo = document.getElementById('tv-video-preload');
+      let preloadedVideoUrl = '';
       const tvYtWrap = document.getElementById('tv-yt-player');
       const tvYtMount = document.getElementById('tv-yt-mount');
       const tvYtPlayer = new YoutubeStagePlayer(tvYtMount, { muted: true, hideControls: true });
@@ -211,6 +301,10 @@
       const emptyTitle = document.getElementById('tv-empty-title');
       const emptyPrivacy = document.getElementById('tv-empty-privacy');
       const tvBgPill = document.getElementById('tv-bg-pill');
+      const tvRotationBoard = document.getElementById('tv-rotation-board');
+      const tvRotationChips = document.getElementById('tv-rotation-chips');
+      const tvRotationPill = document.getElementById('tv-rotation-pill');
+      const tvRotationPillNames = document.getElementById('tv-rotation-pill-names');
       const tvJoinQrCard = document.getElementById('tv-join-qr-card');
       const tvJoinQrBox = document.getElementById('tv-join-qr-box');
       const tvJoinQrUrl = document.getElementById('tv-join-qr-url');
@@ -233,6 +327,7 @@
       const cdTitle = document.getElementById('tv-cd-title');
       const cdArtist = document.getElementById('tv-cd-artist');
       const cdSinger = document.getElementById('tv-cd-singer');
+      const cdRotation = document.getElementById('tv-cd-rotation');
       const cdBgPill = document.getElementById('tv-cd-bg-pill');
       const reactionsLayer = document.getElementById('tv-reactions-layer');
       const scoreCardEl = document.getElementById('tv-score-card');
@@ -250,12 +345,90 @@
       let tvSettings = {
         tvSpoilerFree: true,
         tvShowNowPlaying: true,
+        tvShowRotationBoard: true,
         tvShowJoinQr: true,
         tvShowReactions: true,
         partyTitle: '',
       };
       let tvJoinQrReady = false;
       let latestUpNextFromServer = null;
+      let latestUpcomingSingers = [];
+
+      function renderSingerRotationBoard(singers, { showBoard, spoilerFree, hasTrack, hasCountdown }) {
+        const clean = Array.isArray(singers)
+          ? singers.map((s) => (typeof s === 'string' ? s : s?.singer || '').trim()).filter(Boolean).slice(0, 4)
+          : [];
+
+        // 1. Idle TV Rotation Board (titles always hidden)
+        if (tvRotationBoard && tvRotationChips) {
+          if (showBoard && clean.length > 0) {
+            tvRotationBoard.style.display = 'block';
+            tvRotationChips.innerHTML = clean
+              .map(
+                (name, i) =>
+                  `<span class="tv-rotation-chip${i === 0 ? ' first' : ''}"><span class="slot-num">${i === 0 ? 'NEXT' : `#${i + 1}`}</span>${escapeHtml(name)}</span>`
+              )
+              .join('');
+          } else {
+            tvRotationBoard.style.display = 'none';
+            tvRotationChips.innerHTML = '';
+          }
+        }
+
+        // 2. Active-playback Top-Right Rotation Pill (only when Spoiler-Free hides song titles)
+        if (tvRotationPill && tvRotationPillNames) {
+          if (showBoard && hasTrack && spoilerFree && clean.length > 0) {
+            const first = escapeHtml(clean[0]);
+            const rest = clean.slice(1, 3).map((n) => escapeHtml(n)).join(' • ');
+            tvRotationPillNames.innerHTML = rest
+              ? `${first} <span class="rot-later">• ${rest}</span>`
+              : first;
+            tvRotationPill.classList.remove('is-hidden');
+          } else {
+            tvRotationPill.classList.add('is-hidden');
+          }
+        }
+
+        // 3. Countdown "After that" rotation preview (titles always hidden)
+        if (cdRotation) {
+          if (showBoard && hasCountdown && clean.length > 1) {
+            const following = clean.slice(1, 4).map((n) => `<strong>${escapeHtml(n)}</strong>`).join(' &rarr; ');
+            cdRotation.innerHTML = `On deck after: ${following}`;
+            cdRotation.style.display = 'block';
+          } else {
+            cdRotation.style.display = 'none';
+          }
+        }
+      }
+
+      function preloadNextVideoOnTv(nextUrl) {
+        const cleanUrl = typeof nextUrl === 'string' ? nextUrl : '';
+        if (!cleanUrl || cleanUrl === preloadedVideoUrl) return;
+        preloadedVideoUrl = cleanUrl;
+        try {
+          preloadVideo.pause();
+          preloadVideo.src = cleanUrl;
+          preloadVideo.load();
+        } catch {
+          // ignore
+        }
+      }
+
+      function attachVideoMetadataListener(vidEl) {
+        vidEl.addEventListener('loadedmetadata', () => {
+          if (vidEl !== video) return;
+          if (vidEl.videoWidth === 0) {
+            loadedAudioOnlyVideo = true;
+            vidEl.classList.add('is-hidden');
+            audioStage.classList.remove('is-hidden');
+            visualizer.start();
+          } else {
+            loadedAudioOnlyVideo = false;
+          }
+        });
+      }
+      attachVideoMetadataListener(video);
+      attachVideoMetadataListener(preloadVideo);
 
       function spawnFloatingReaction(rx) {
         if (!reactionsLayer || !tvSettings.tvShowReactions || !rx?.emoji) return;
@@ -295,16 +468,7 @@
         })
         .catch(() => {});
 
-      video.addEventListener('loadedmetadata', () => {
-        if (video.videoWidth === 0) {
-          loadedAudioOnlyVideo = true;
-          video.classList.add('is-hidden');
-          audioStage.classList.remove('is-hidden');
-          visualizer.start();
-        } else {
-          loadedAudioOnlyVideo = false;
-        }
-      });
+      // Metadata listeners attached above for both primary and preloaded standby video elements
 
       function renderLyrics(lines, activeIdx, isVideoShowing) {
         if (!lines || !lines.length) {
@@ -347,6 +511,19 @@
           typeof msg.tvShowNowPlaying === 'boolean'
             ? msg.tvShowNowPlaying
             : tvSettings.tvShowNowPlaying;
+        const showRotationBoard =
+          typeof msg.tvShowRotationBoard === 'boolean'
+            ? msg.tvShowRotationBoard
+            : tvSettings.tvShowRotationBoard;
+        if (typeof msg.tvShowRotationBoard === 'boolean') {
+          tvSettings.tvShowRotationBoard = msg.tvShowRotationBoard;
+        }
+        if (Array.isArray(msg.upcomingSingers)) {
+          latestUpcomingSingers = msg.upcomingSingers;
+        }
+        if (msg.nextVideoStreamUrl) {
+          preloadNextVideoOnTv(msg.nextVideoStreamUrl);
+        }
         if (typeof msg.tvShowJoinQr === 'boolean') {
           tvSettings.tvShowJoinQr = msg.tvShowJoinQr;
           syncTvJoinQrVisibility();
@@ -434,6 +611,14 @@
           hudNext.classList.add('is-hidden');
         }
 
+        // Singer Rotation Board (shows singer names ONLY, never song titles!)
+        renderSingerRotationBoard(latestUpcomingSingers, {
+          showBoard: showRotationBoard,
+          spoilerFree,
+          hasTrack: Boolean(msg.track),
+          hasCountdown: Boolean(msg.countdown),
+        });
+
         if (!msg.track) {
           emptyEl.classList.remove('is-hidden');
           video.classList.add('is-hidden');
@@ -500,7 +685,18 @@
           if (loadedTrackId !== msg.track.id) {
             loadedTrackId = msg.track.id;
             loadedAudioOnlyVideo = false;
-            video.src = msg.track.streamUrl;
+            // Instant zero-flash swap if the standby video element already preloaded this exact URL!
+            if (preloadedVideoUrl && preloadedVideoUrl === msg.track.streamUrl && preloadVideo.readyState >= 2) {
+              const oldVideo = video;
+              video = preloadVideo;
+              preloadVideo = oldVideo;
+              preloadVideo.pause();
+              preloadVideo.classList.add('is-hidden');
+              preloadedVideoUrl = '';
+              if (video.videoWidth === 0) loadedAudioOnlyVideo = true;
+            } else {
+              video.src = msg.track.streamUrl;
+            }
           }
           video.playbackRate = msg.playbackRate || 1;
           if (Math.abs(video.currentTime - (msg.currentTime || 0)) > 0.45) {
@@ -556,6 +752,7 @@
           if (data.settings) {
             tvSettings.tvSpoilerFree = data.settings.tvSpoilerFree !== false;
             tvSettings.tvShowNowPlaying = data.settings.tvShowNowPlaying !== false;
+            tvSettings.tvShowRotationBoard = data.settings.tvShowRotationBoard !== false;
             tvSettings.tvShowJoinQr = data.settings.tvShowJoinQr !== false;
             tvSettings.tvShowReactions = data.settings.tvShowReactions !== false;
             tvSettings.partyTitle = data.settings.partyTitle || '';
@@ -567,6 +764,19 @@
           latestUpNextFromServer = nextTrack
             ? { title: nextTrack.title, singer: firstQ.singer || '' }
             : null;
+          latestUpcomingSingers = (data.queue || [])
+            .map((q) => String(q.singer || '').trim())
+            .filter(Boolean)
+            .slice(0, 4);
+          renderSingerRotationBoard(latestUpcomingSingers, {
+            showBoard: tvSettings.tvShowRotationBoard,
+            spoilerFree: tvSettings.tvSpoilerFree,
+            hasTrack: Boolean(loadedTrackId && emptyEl.classList.contains('is-hidden')),
+            hasCountdown: !cdOverlay.classList.contains('is-hidden'),
+          });
+          if (nextTrack && nextTrack.mediaType === 'video' && !nextTrack.isYoutubeStream && nextTrack.id) {
+            preloadNextVideoOnTv(`/api/media/${encodeURIComponent(nextTrack.id)}`);
+          }
           // Re-apply privacy visibility immediately
           if (tvSettings.tvSpoilerFree) hudNext.classList.add('is-hidden');
         } catch {

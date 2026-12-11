@@ -1,11 +1,11 @@
 {
-  "version": "1.7.0",
-  "title": "Virtual DJ Full-Width Song Deck, Private Video Preview, Direct YouTube Streaming & Gentler Downloads",
+  "version": "1.8.0",
+  "title": "Show Night Pack: Auto LRCLIB Lyrics, Per-Song Key/Tempo Memory, TV Singer Rotation, Instant Preloading & Guest YouTube Requests",
   "changes": [
-    "Reworked the host console into a Virtual DJ-style horizontal split layout with a resizable full-width song & playlist browser so full song names are always readable with controls right beside each row.",
-    "Added a Private Video Preview player (muted by default and never sent to the HDMI TV) with quick 0:15 / 0:45 / 1:30 jumps to verify local videos and YouTube search results before playing.",
-    "Added Direct YouTube Streaming (Host + synced HDMI TV) so you can search and stream karaoke videos directly without hitting download limits.",
-    "Made playlist & channel downloads gentler: defaults to 1 video at a time with a short random pause between videos, pauses automatically on bot checks or 3 consecutive errors, and supports cookies.txt import (preserving #HttpOnly_ cookies).",
-    "Added automatic daily background yt-dlp engine updates on startup plus a manual Update Engine button."
+    "Added automatic synced lyrics lookup via LRCLIB for MP3s plus a manual Auto-Find Lyrics button in the Lyrics Editor.",
+    "Remembered Key, Tempo, and Vocal Cut settings per song automatically (persisted and included in Backup & Restore).",
+    "Added a Spoiler-Free Singer Rotation Board on the HDMI TV showing upcoming singers (Next Up: Maya) with song titles still hidden.",
+    "Added background next-song preloading on Host and double-buffered standby video switching on HDMI TV for instant, flash-free changeovers.",
+    "Added Guest YouTube Search & Stream Requests on phones so guests can search YouTube and hosts can approve requests straight into the queue as direct streams."
   ]
 }

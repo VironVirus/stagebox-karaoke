@@ -42,6 +42,7 @@ const state = {
   queue: [], // [{ queueId, trackId, singer, addedAt }]
   requests: [], // [{ requestId, trackId, singer, requestedAt }]
   playlists: [], // [{ id, name, items: [{ itemId, trackId, singer }] }]
+  trackAudioPrefs: {}, // { [trackId]: { semitones, tempo, vocalCut } }
   activePlaylistId: null,
   pendingAddTrackId: null, // for "Add to Playlist" modal
   history: [],
@@ -53,14 +54,17 @@ const state = {
     volume: 0.9,
     tvSpoilerFree: true,
     tvShowNowPlaying: true,
+    tvShowRotationBoard: true,
     tvShowJoinQr: true,
     tvShowReactions: true,
+    autoLyricsLookup: true,
     funScoringEnabled: true,
     partyTitle: '',
     remotePin: '',
     hasPin: false,
     allowRemoteDownloads: true,
     allowGuestRequests: true,
+    allowGuestYoutubeRequests: true,
     audioOutputDeviceId: '',
     volumeNormalization: true,
     fairPlayRotation: false,
@@ -109,6 +113,7 @@ const el = {
   deckRow: document.getElementById('deck-row'),
   workspaceSplitter: document.getElementById('workspace-splitter'),
   mediaPlayer: document.getElementById('media-player'),
+  mediaPreloader: document.getElementById('media-preloader'),
   ytStageWrap: document.getElementById('yt-stage-wrap'),
   ytStageMount: document.getElementById('yt-stage-mount'),
   ytStageModeLabel: document.getElementById('yt-stage-mode-label'),
@@ -331,6 +336,7 @@ const el = {
   tvDisplayBanner: document.getElementById('tv-display-banner'),
   chkTvSpoilerFree: document.getElementById('chk-tv-spoiler-free'),
   chkTvNowPlaying: document.getElementById('chk-tv-now-playing'),
+  chkTvRotationBoard: document.getElementById('chk-tv-rotation-board'),
   chkTvJoinQr: document.getElementById('chk-tv-join-qr'),
   partyTitleInput: document.getElementById('party-title-input'),
   btnSavePartyTitle: document.getElementById('btn-save-party-title'),
@@ -340,6 +346,7 @@ const el = {
   btnNormalizeAll: document.getElementById('btn-normalize-all'),
   chkRemoteDownloads: document.getElementById('chk-remote-downloads'),
   chkGuestRequests: document.getElementById('chk-guest-requests'),
+  chkGuestYoutubeRequests: document.getElementById('chk-guest-youtube-requests'),
   devicesPresencePill: document.getElementById('devices-presence-pill'),
   remoteQrBox: document.getElementById('remote-qr-box'),
   remoteUrlInput: document.getElementById('remote-url-input'),
@@ -362,6 +369,7 @@ const el = {
   modalLyrics: document.getElementById('modal-lyrics'),
   lyricsModalTitle: document.getElementById('lyrics-modal-title'),
   lyricsEditorTextarea: document.getElementById('lyrics-editor-textarea'),
+  btnAutoFindLyrics: document.getElementById('btn-auto-find-lyrics'),
   btnLoadLyricFile: document.getElementById('btn-load-lyric-file'),
   btnStampLine: document.getElementById('btn-stamp-line'),
   btnClearLyrics: document.getElementById('btn-clear-lyrics'),
@@ -425,10 +433,12 @@ const el = {
   setLoopQueue: document.getElementById('set-loop-queue'),
   setVolNorm: document.getElementById('set-vol-norm'),
   setMediaKeys: document.getElementById('set-media-keys'),
+  setAutoLyrics: document.getElementById('set-auto-lyrics'),
   setFunScoring: document.getElementById('set-fun-scoring'),
   btnSetOpenAudio: document.getElementById('btn-set-open-audio'),
   setTvSpoiler: document.getElementById('set-tv-spoiler'),
   setTvNow: document.getElementById('set-tv-now'),
+  setTvRotationBoard: document.getElementById('set-tv-rotation-board'),
   setTvQr: document.getElementById('set-tv-qr'),
   setTvReactions: document.getElementById('set-tv-reactions'),
   setAutoTv: document.getElementById('set-auto-tv'),
@@ -878,6 +888,14 @@ function buildPlaybackSnapshot() {
   const curTrack = state.current ? state.tracks.get(state.current.trackId) : null;
   const nextItem = state.queue[0];
   const nextTrack = nextItem ? state.tracks.get(nextItem.trackId) : null;
+  const upcomingSingers = state.queue
+    .map((q) => String(q.singer || '').trim())
+    .filter(Boolean)
+    .slice(0, 4);
+  const nextVideoStreamUrl =
+    nextTrack && nextTrack.mediaType === 'video' && !nextTrack.isYoutubeStream && nextTrack.available !== false
+      ? getTrackStreamUrl(nextTrack)
+      : '';
 
   return {
     playing: isStagePlaying(),
@@ -892,9 +910,12 @@ function buildPlaybackSnapshot() {
     singer: state.current?.singer || '',
     tvSpoilerFree: state.settings.tvSpoilerFree !== false,
     tvShowNowPlaying: state.settings.tvShowNowPlaying !== false,
+    tvShowRotationBoard: state.settings.tvShowRotationBoard !== false,
     tvShowJoinQr: state.settings.tvShowJoinQr !== false,
     tvShowReactions: state.settings.tvShowReactions !== false,
     partyTitle: state.settings.partyTitle || '',
+    upcomingSingers,
+    nextVideoStreamUrl,
     scoreCard: state.scoreCard || null,
     bgMusic: bgMusic.getStatus(),
     track: curTrack
@@ -1093,6 +1114,7 @@ function handleRemoteCommand(cmd) {
     el.vocalCutVal.textContent = `${pct}%`;
     audioEngine.ensureRunning().then(() => {
       audioEngine.setVocalCut(pct / 100);
+      scheduleSaveTrackAudioPrefs();
       broadcastTvState(true);
     });
   } else if (action === 'keyShift' && typeof payload?.semitones === 'number') {
@@ -1100,11 +1122,14 @@ function handleRemoteCommand(cmd) {
     audioEngine.ensureRunning();
     audioEngine.setKeyShift(next);
     el.keyVal.textContent = next > 0 ? `+${next}` : String(next);
+    scheduleSaveTrackAudioPrefs();
     broadcastTvState(true);
   } else if (action === 'tempo' && typeof payload?.tempo === 'number') {
     const next = Math.max(0.75, Math.min(1.25, Math.round(payload.tempo * 20) / 20));
     audioEngine.setTempo(next);
+    if (isYoutubeEmbedActive()) ytStagePlayer.setPlaybackRate(next);
     el.tempoVal.textContent = `${next.toFixed(2)}x`;
+    scheduleSaveTrackAudioPrefs();
     broadcastTvState(true);
   } else if (action === 'bgSkip') {
     bgMusic.skipTrack();
@@ -1124,6 +1149,9 @@ function applyServerState(data, { fromSse = false } = {}) {
   if (data.defaultFolder) state.defaultFolder = data.defaultFolder;
   if (Array.isArray(data.downloads)) state.downloads = data.downloads;
   if (Array.isArray(data.requests)) state.requests = data.requests;
+  if (data.trackAudioPrefs && typeof data.trackAudioPrefs === 'object') {
+    state.trackAudioPrefs = { ...data.trackAudioPrefs };
+  }
   state.playlists = data.playlists || [];
   state.history = data.history || [];
   if (data.settings) {
@@ -1185,9 +1213,11 @@ function syncSettingsUi() {
   el.btnSpoilerFree.className = `btn btn-sm ${spoilerFree ? 'btn-cyan' : 'btn-secondary'}`;
   el.chkTvSpoilerFree.checked = spoilerFree;
   el.chkTvNowPlaying.checked = state.settings.tvShowNowPlaying !== false;
+  if (el.chkTvRotationBoard) el.chkTvRotationBoard.checked = state.settings.tvShowRotationBoard !== false;
   if (el.chkTvJoinQr) el.chkTvJoinQr.checked = state.settings.tvShowJoinQr !== false;
   if (el.chkRemoteDownloads) el.chkRemoteDownloads.checked = state.settings.allowRemoteDownloads !== false;
   if (el.chkGuestRequests) el.chkGuestRequests.checked = state.settings.allowGuestRequests !== false;
+  if (el.chkGuestYoutubeRequests) el.chkGuestYoutubeRequests.checked = state.settings.allowGuestYoutubeRequests !== false;
   if (el.chkVolNorm) el.chkVolNorm.checked = state.settings.volumeNormalization !== false;
   if (el.partyTitleInput && document.activeElement !== el.partyTitleInput) {
     el.partyTitleInput.value = state.settings.partyTitle || '';
@@ -1270,9 +1300,11 @@ function syncSettingsUi() {
   if (el.setLoopQueue) el.setLoopQueue.checked = Boolean(state.settings.loopQueue);
   if (el.setVolNorm) el.setVolNorm.checked = state.settings.volumeNormalization !== false;
   if (el.setMediaKeys) el.setMediaKeys.checked = state.settings.globalMediaKeys !== false;
+  if (el.setAutoLyrics) el.setAutoLyrics.checked = state.settings.autoLyricsLookup !== false;
   if (el.setFunScoring) el.setFunScoring.checked = state.settings.funScoringEnabled !== false;
   if (el.setTvSpoiler) el.setTvSpoiler.checked = spoilerFree;
   if (el.setTvNow) el.setTvNow.checked = state.settings.tvShowNowPlaying !== false;
+  if (el.setTvRotationBoard) el.setTvRotationBoard.checked = state.settings.tvShowRotationBoard !== false;
   if (el.setTvQr) el.setTvQr.checked = state.settings.tvShowJoinQr !== false;
   if (el.setTvReactions) el.setTvReactions.checked = state.settings.tvShowReactions !== false;
   if (el.setAutoTv) el.setAutoTv.checked = state.settings.autoOpenTvOnExternal !== false;
@@ -2182,6 +2214,117 @@ function openAddToPlaylistModal(trackId) {
   openModal('modal-add-to-playlist');
 }
 
+// === PER-SONG AUDIO PREFS (KEY, TEMPO, VOCAL CUT) & NEXT-TRACK PRELOADER ===
+let trackAudioPrefsSaveTimer = null;
+let preloadedTrackId = null;
+
+function applyStageAudioPrefs(prefs = {}, { showToast = false } = {}) {
+  const semitones = Number.isFinite(Number(prefs.semitones))
+    ? Math.max(-6, Math.min(6, Math.round(Number(prefs.semitones))))
+    : 0;
+  const tempo = Number.isFinite(Number(prefs.tempo))
+    ? Math.max(0.75, Math.min(1.25, Math.round(Number(prefs.tempo) * 20) / 20))
+    : 1;
+  const vocalCut = Number.isFinite(Number(prefs.vocalCut))
+    ? Math.max(0, Math.min(100, Math.round(Number(prefs.vocalCut))))
+    : 0;
+
+  audioEngine.setKeyShift(semitones);
+  audioEngine.setTempo(tempo);
+  audioEngine.setVocalCut(vocalCut / 100);
+  if (isYoutubeEmbedActive()) ytStagePlayer.setPlaybackRate(tempo);
+
+  if (el.keyVal) el.keyVal.textContent = semitones > 0 ? `+${semitones}` : String(semitones);
+  if (el.tempoVal) el.tempoVal.textContent = `${tempo.toFixed(2)}x`;
+  if (el.vocalCutSlider) el.vocalCutSlider.value = String(vocalCut);
+  if (el.vocalCutVal) el.vocalCutVal.textContent = `${vocalCut}%`;
+
+  if (showToast && (semitones !== 0 || Math.abs(tempo - 1) >= 0.01 || vocalCut > 0)) {
+    const parts = [];
+    if (semitones !== 0) parts.push(`Key ${semitones > 0 ? `+${semitones}` : semitones}`);
+    if (Math.abs(tempo - 1) >= 0.01) parts.push(`${tempo.toFixed(2)}x`);
+    if (vocalCut > 0) parts.push(`Vocal Cut ${vocalCut}%`);
+    toast(`Restored saved settings: ${parts.join(' · ')}`, 'accent');
+  }
+}
+
+function scheduleSaveTrackAudioPrefs() {
+  const trackId = state.current?.trackId;
+  if (!trackId) return;
+  const track = state.tracks.get(trackId);
+  if (!track || track.isSession) return;
+
+  const payload = {
+    semitones: Math.round(audioEngine.semitones || 0),
+    tempo: Math.round((audioEngine.tempo || 1) * 20) / 20,
+    vocalCut: Math.round((audioEngine.vocalCut || 0) * 100),
+  };
+
+  if (payload.semitones === 0 && Math.abs(payload.tempo - 1) < 0.001 && payload.vocalCut === 0) {
+    delete state.trackAudioPrefs[trackId];
+  } else {
+    state.trackAudioPrefs[trackId] = payload;
+  }
+
+  clearTimeout(trackAudioPrefsSaveTimer);
+  trackAudioPrefsSaveTimer = setTimeout(() => {
+    api(`/api/tracks/${encodeURIComponent(trackId)}/audio-prefs`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }).catch(() => {});
+  }, 350);
+}
+
+function preloadNextQueuedTrack() {
+  const nextItem = state.queue.find((q) => {
+    const t = state.tracks.get(q.trackId);
+    return t && t.available !== false;
+  });
+  if (!nextItem) {
+    preloadedTrackId = null;
+    if (el.mediaPreloader && el.mediaPreloader.getAttribute('src')) {
+      el.mediaPreloader.pause();
+      el.mediaPreloader.removeAttribute('src');
+      el.mediaPreloader.load();
+    }
+    return;
+  }
+  if (preloadedTrackId === nextItem.trackId) return;
+  const nextTrack = state.tracks.get(nextItem.trackId);
+  if (!nextTrack) return;
+  preloadedTrackId = nextTrack.id;
+
+  if (nextTrack.isYoutubeStream && nextTrack.youtubeId) {
+    // Pre-warm thumbnail only (avoid extra yt-dlp calls)
+    if (nextTrack.thumbnail) {
+      const img = new Image();
+      img.src = nextTrack.thumbnail;
+    }
+    return;
+  }
+
+  const streamUrl = getTrackStreamUrl(nextTrack);
+  if (el.mediaPreloader && streamUrl) {
+    try {
+      el.mediaPreloader.pause();
+      el.mediaPreloader.src = streamUrl;
+      el.mediaPreloader.load();
+    } catch {
+      // ignore
+    }
+  }
+
+  // Warm cover art & auto-lyrics for upcoming MP3 tracks so changeovers are seamless
+  const coverUrl = getTrackCoverUrl(nextTrack);
+  if (coverUrl) {
+    const img = new Image();
+    img.src = coverUrl;
+  }
+  if (nextTrack.mediaType === 'audio' && !nextTrack.isSession && !nextTrack.hasLyrics && state.settings.autoLyricsLookup !== false) {
+    fetch(`/api/lyrics/${encodeURIComponent(nextTrack.id)}?auto=1`).catch(() => {});
+  }
+}
+
 // === PLAYBACK ENGINE ===
 async function startPlayback(queueItem, { autoPlay = true } = {}) {
   const track = state.tracks.get(queueItem.trackId);
@@ -2201,6 +2344,12 @@ async function startPlayback(queueItem, { autoPlay = true } = {}) {
   state.currentLyrics = { isTimed: false, format: null, lines: [], raw: '' };
   state.activeLyricIndex = -1;
   el.stageEmpty.classList.add('is-hidden');
+
+  // Restore saved Key, Tempo & Vocal Cut for this specific song (or reset to defaults)
+  const savedPrefs = state.trackAudioPrefs?.[track.id];
+  applyStageAudioPrefs(savedPrefs || { semitones: 0, tempo: 1, vocalCut: 0 }, {
+    showToast: Boolean(savedPrefs),
+  });
 
   const histEntry = {
     trackId: track.id,
@@ -2232,10 +2381,12 @@ async function startPlayback(queueItem, { autoPlay = true } = {}) {
 
     ytStagePlayer.setVolume(audioEngine.volume);
     ytStagePlayer.setMuted(audioEngine.muted);
+    ytStagePlayer.setPlaybackRate(audioEngine.tempo || 1);
     ytStagePlayer.load(track.youtubeId, { autoPlay, startSeconds: 0 });
 
     loadCurrentTrackLyrics(track);
     renderAll();
+    preloadNextQueuedTrack();
     broadcastTvState(true);
     return;
   }
@@ -2285,6 +2436,7 @@ async function startPlayback(queueItem, { autoPlay = true } = {}) {
   loadCurrentTrackLyrics(track);
 
   renderAll();
+  preloadNextQueuedTrack();
   broadcastTvState(true);
 
   if (autoPlay) {
@@ -2405,6 +2557,7 @@ function startCountdown(nextItem, seconds) {
   };
 
   renderCountdownOverlay();
+  preloadNextQueuedTrack();
   broadcastTvState(true);
 
   state.countdown.timerId = setInterval(() => {
@@ -2465,10 +2618,19 @@ async function loadCurrentTrackLyrics(track) {
   }
   if (!track.isSession) {
     try {
-      const data = await api(`/api/lyrics/${encodeURIComponent(track.id)}`);
+      const wantAuto = track.mediaType === 'audio' && state.settings.autoLyricsLookup !== false;
+      const suffix = wantAuto ? '?auto=1' : '';
+      const data = await api(`/api/lyrics/${encodeURIComponent(track.id)}${suffix}`);
       if (state.current?.trackId !== track.id) return;
       if (data.text) {
         applyLyricsText(data.text, data.format || 'auto');
+        if (data.source === 'lrclib') {
+          track.hasLyrics = true;
+          toast(
+            data.synced ? 'Auto-loaded synced lyrics via LRCLIB!' : 'Auto-loaded lyrics via LRCLIB',
+            'accent'
+          );
+        }
         return;
       }
     } catch {
@@ -3233,9 +3395,13 @@ function getSingerAvatarHtml(singer) {
   return `<span class="singer-avatar" style="background:${color}">${escapeHtml(initial)}</span>`;
 }
 
+function isPendingRequestVisible(r) {
+  return r && (r.type === 'youtube' || state.tracks.has(r.trackId));
+}
+
 function renderRequests() {
   if (!el.requestsBox || !el.requestsList) return;
-  const pending = (state.requests || []).filter((r) => state.tracks.has(r.trackId));
+  const pending = (state.requests || []).filter(isPendingRequestVisible);
   if (pending.length === 0) {
     el.requestsBox.classList.add('is-hidden');
     el.requestsList.innerHTML = '';
@@ -3247,21 +3413,26 @@ function renderRequests() {
   }
   el.requestsList.innerHTML = pending
     .map((req) => {
-      const tr = state.tracks.get(req.trackId);
-      if (!tr) return '';
-      const fmtClass = tr.mediaType === 'video' ? 'mp4' : 'mp3';
+      const isYt = req.type === 'youtube';
+      const tr = !isYt ? state.tracks.get(req.trackId) : null;
+      if (!isYt && !tr) return '';
+      const title = isYt ? req.title || `YouTube (${req.youtubeId})` : tr.title;
+      const artist = isYt ? req.artist || 'YouTube Stream' : tr.artist;
+      const fmtClass = isYt ? 'yt' : tr.mediaType === 'video' ? 'mp4' : 'mp3';
+      const fmtLabel = isYt ? 'YT STREAM' : tr.format;
+      const approveLabel = isYt ? '&#10003; Stream' : '&#10003; Approve';
       return `
         <div class="request-row">
           <div class="item-meta">
-            <div class="item-title" title="${escapeHtml(tr.title)}">${escapeHtml(tr.title)}</div>
+            <div class="item-title" title="${escapeHtml(title)}">${escapeHtml(title)}</div>
             <div class="item-sub">
-              <span class="format-pill ${fmtClass}">${escapeHtml(tr.format)}</span>
-              <span class="item-artist">${escapeHtml(tr.artist)}</span>
+              <span class="format-pill ${fmtClass}">${escapeHtml(fmtLabel)}</span>
+              <span class="item-artist">${escapeHtml(artist)}</span>
               ${req.singer ? `<span class="singer-chip">${getSingerAvatarHtml(req.singer)} ${escapeHtml(req.singer)}</span>` : ''}
             </div>
           </div>
           <div class="item-actions">
-            <button class="btn btn-cyan btn-sm" data-req-approve="${escapeHtml(req.requestId)}" title="Approve and add to Queue">&#10003; Approve</button>
+            <button class="btn btn-cyan btn-sm" data-req-approve="${escapeHtml(req.requestId)}" title="${isYt ? 'Approve and queue as YouTube stream' : 'Approve and add to Queue'}">${approveLabel}</button>
             <button class="btn btn-secondary btn-sm" data-req-next="${escapeHtml(req.requestId)}" title="Approve as Play Next">&uarr;</button>
             <button class="btn btn-ghost btn-icon" data-req-reject="${escapeHtml(req.requestId)}" title="Reject request">&times;</button>
           </div>
@@ -3272,9 +3443,10 @@ function renderRequests() {
 }
 
 function renderQueue() {
-  const reqCount = (state.requests || []).filter((r) => state.tracks.has(r.trackId)).length;
+  const reqCount = (state.requests || []).filter(isPendingRequestVisible).length;
   el.badgeQueue.textContent = reqCount > 0 ? `${state.queue.length}+${reqCount}` : String(state.queue.length);
   renderRequests();
+  preloadNextQueuedTrack();
 
   const curTrack = state.current ? state.tracks.get(state.current.trackId) : null;
   if (curTrack) {
@@ -4337,6 +4509,7 @@ el.vocalCutSlider.addEventListener('input', async () => {
   const pct = Number(el.vocalCutSlider.value);
   audioEngine.setVocalCut(pct / 100);
   el.vocalCutVal.textContent = `${pct}%`;
+  scheduleSaveTrackAudioPrefs();
   broadcastTvState(true);
 });
 
@@ -4345,6 +4518,7 @@ function updateKeyShift(delta) {
   const next = Math.max(-6, Math.min(6, audioEngine.semitones + delta));
   audioEngine.setKeyShift(next);
   el.keyVal.textContent = next > 0 ? `+${next}` : String(next);
+  scheduleSaveTrackAudioPrefs();
   broadcastTvState(true);
 }
 el.btnKeyDown.addEventListener('click', () => updateKeyShift(-1));
@@ -4355,6 +4529,7 @@ function updateTempo(delta) {
   audioEngine.setTempo(next);
   if (isYoutubeEmbedActive()) ytStagePlayer.setPlaybackRate(next);
   el.tempoVal.textContent = `${next.toFixed(2)}x`;
+  scheduleSaveTrackAudioPrefs();
   broadcastTvState(true);
 }
 el.btnTempoDown.addEventListener('click', () => updateTempo(-0.05));
@@ -4377,6 +4552,41 @@ el.btnStampLine.addEventListener('click', stampCurrentTimeInEditor);
 el.btnSaveLyrics.addEventListener('click', saveLyricsFromModal);
 el.btnClearLyrics.addEventListener('click', () => {
   el.lyricsEditorTextarea.value = '';
+});
+el.btnAutoFindLyrics?.addEventListener('click', async () => {
+  if (!state.current) return;
+  const track = state.tracks.get(state.current.trackId);
+  if (!track) return;
+  const prevLabel = el.btnAutoFindLyrics.textContent;
+  el.btnAutoFindLyrics.disabled = true;
+  el.btnAutoFindLyrics.textContent = 'Searching LRCLIB…';
+  try {
+    const res = await api(`/api/lyrics/${encodeURIComponent(track.id)}/lookup`, {
+      method: 'POST',
+      body: JSON.stringify({
+        title: track.title,
+        artist: track.artist,
+        duration: track.duration || null,
+        save: false,
+      }),
+    });
+    if (res?.found && res.text) {
+      el.lyricsEditorTextarea.value = res.text;
+      toast(
+        res.synced
+          ? `Found synced lyrics (${res.matchedArtist || track.artist} — ${res.matchedTitle || track.title})! Click Save Lyrics to apply.`
+          : `Found plain lyrics (${res.matchedTitle || track.title}). Click Save Lyrics to apply.`,
+        'accent'
+      );
+    } else {
+      toast('No matching lyrics found on LRCLIB for this song.', 'error');
+    }
+  } catch (err) {
+    toast(err.message || 'Lyrics lookup failed', 'error');
+  } finally {
+    el.btnAutoFindLyrics.disabled = false;
+    el.btnAutoFindLyrics.textContent = prevLabel;
+  }
 });
 el.btnLoadLyricFile.addEventListener('click', () => el.hiddenLyricInput.click());
 el.hiddenLyricInput.addEventListener('change', async (e) => {
@@ -4886,6 +5096,26 @@ el.setTvNow?.addEventListener('change', () => {
   el.chkTvNowPlaying.checked = el.setTvNow.checked;
   el.chkTvNowPlaying.dispatchEvent(new Event('change'));
 });
+el.setTvRotationBoard?.addEventListener('change', () => {
+  if (el.chkTvRotationBoard) {
+    el.chkTvRotationBoard.checked = el.setTvRotationBoard.checked;
+    el.chkTvRotationBoard.dispatchEvent(new Event('change'));
+  } else {
+    state.settings.tvShowRotationBoard = el.setTvRotationBoard.checked;
+    saveSettings({ tvShowRotationBoard: state.settings.tvShowRotationBoard });
+    broadcastTvState(true);
+  }
+});
+el.setAutoLyrics?.addEventListener('change', () => {
+  state.settings.autoLyricsLookup = el.setAutoLyrics.checked;
+  saveSettings({ autoLyricsLookup: state.settings.autoLyricsLookup });
+  toast(
+    state.settings.autoLyricsLookup
+      ? 'Automatic LRCLIB lyrics lookup ON for MP3s'
+      : 'Automatic LRCLIB lyrics lookup turned OFF',
+    'accent'
+  );
+});
 el.setTvQr?.addEventListener('change', () => {
   el.chkTvJoinQr.checked = el.setTvQr.checked;
   el.chkTvJoinQr.dispatchEvent(new Event('change'));
@@ -4988,6 +5218,18 @@ el.chkTvNowPlaying.addEventListener('change', () => {
   saveSettings({ tvShowNowPlaying: state.settings.tvShowNowPlaying });
   broadcastTvState(true);
 });
+el.chkTvRotationBoard?.addEventListener('change', () => {
+  state.settings.tvShowRotationBoard = el.chkTvRotationBoard.checked;
+  if (el.setTvRotationBoard) el.setTvRotationBoard.checked = state.settings.tvShowRotationBoard;
+  saveSettings({ tvShowRotationBoard: state.settings.tvShowRotationBoard });
+  broadcastTvState(true);
+  toast(
+    state.settings.tvShowRotationBoard
+      ? 'Singer Rotation Board ON (shows upcoming singers on TV, titles hidden)'
+      : 'Singer Rotation Board hidden on TV',
+    'accent'
+  );
+});
 el.chkTvJoinQr?.addEventListener('change', () => {
   state.settings.tvShowJoinQr = el.chkTvJoinQr.checked;
   saveSettings({ tvShowJoinQr: state.settings.tvShowJoinQr });
@@ -5011,6 +5253,16 @@ el.chkGuestRequests?.addEventListener('change', () => {
     state.settings.allowGuestRequests
       ? 'Guest song requests ON — requests appear in Queue for your approval'
       : 'Guest song requests turned OFF',
+    'accent'
+  );
+});
+el.chkGuestYoutubeRequests?.addEventListener('change', () => {
+  state.settings.allowGuestYoutubeRequests = el.chkGuestYoutubeRequests.checked;
+  saveSettings({ allowGuestYoutubeRequests: state.settings.allowGuestYoutubeRequests });
+  toast(
+    state.settings.allowGuestYoutubeRequests
+      ? 'Guests can search & request YouTube streams from their phones'
+      : 'Disabled guest YouTube stream requests',
     'accent'
   );
 });
@@ -5085,11 +5337,20 @@ el.requestsList?.addEventListener('click', async (e) => {
   const appBtn = e.target.closest('[data-req-approve]');
   if (appBtn) {
     try {
-      await api(`/api/requests/${encodeURIComponent(appBtn.dataset.reqApprove)}/approve`, {
+      const res = await api(`/api/requests/${encodeURIComponent(appBtn.dataset.reqApprove)}/approve`, {
         method: 'POST',
         body: JSON.stringify({ playNext: false }),
       });
-      toast('Approved song request → added to Queue!', 'accent');
+      if (res?.track?.id) state.tracks.set(res.track.id, res.track);
+      if (Array.isArray(res?.requests)) state.requests = res.requests;
+      if (Array.isArray(res?.queue)) state.queue = res.queue;
+      renderQueue();
+      toast(
+        res?.track?.isYoutubeStream
+          ? 'Approved YouTube stream → added to Queue!'
+          : 'Approved song request → added to Queue!',
+        'accent'
+      );
     } catch (err) {
       toast(err.message || 'Could not approve request', 'error');
     }
@@ -5098,11 +5359,20 @@ el.requestsList?.addEventListener('click', async (e) => {
   const nextBtn = e.target.closest('[data-req-next]');
   if (nextBtn) {
     try {
-      await api(`/api/requests/${encodeURIComponent(nextBtn.dataset.reqNext)}/approve`, {
+      const res = await api(`/api/requests/${encodeURIComponent(nextBtn.dataset.reqNext)}/approve`, {
         method: 'POST',
         body: JSON.stringify({ playNext: true }),
       });
-      toast('Approved song request → Up Next!', 'accent');
+      if (res?.track?.id) state.tracks.set(res.track.id, res.track);
+      if (Array.isArray(res?.requests)) state.requests = res.requests;
+      if (Array.isArray(res?.queue)) state.queue = res.queue;
+      renderQueue();
+      toast(
+        res?.track?.isYoutubeStream
+          ? 'Approved YouTube stream → Up Next!'
+          : 'Approved song request → Up Next!',
+        'accent'
+      );
     } catch (err) {
       toast(err.message || 'Could not approve request', 'error');
     }

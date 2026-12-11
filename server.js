@@ -20,6 +20,7 @@ import { YoutubeDownloader, validateYoutubeUrl } from './lib/downloader.js';
 import { FolderWatcher } from './lib/watcher.js';
 import { analyzeTrackLoudness } from './lib/loudness.js';
 import { ensureVideoThumbnail } from './lib/thumbnails.js';
+import { lookupLyricsFromLrclib } from './lib/lyrics-lookup.js';
 
 const execFileAsync = promisify(execFile);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -317,9 +318,12 @@ export async function createKaraokeServer({
   batchDelayMinMs = 3000,
   batchDelayMaxMs = 6000,
   maxConsecutiveFailures = 3,
+  lyricsLookupFn = lookupLyricsFromLrclib,
 } = {}) {
   const store = new KaraokeStore(dataDir);
   await store.init();
+  const autoLyricsMisses = new Set();
+  const guestYoutubeSearchHits = new Map(); // ip -> number[] timestamps
 
   // Auto-create & link the Desktop Karaoke Folder for every user!
   const defaultFolderPath = await resolveDefaultKaraokeFolder(defaultFolderDir);
@@ -712,9 +716,23 @@ export async function createKaraokeServer({
 
       // --- YOUTUBE DOWNLOADER, DIRECT STREAMING & IN-APP SEARCH ---
       if (pathname === '/api/youtube/search' && req.method === 'GET') {
-        if (!checkRemoteAuthorized(req, res)) return;
+        const guestYoutubeAllowed =
+          store.state.settings.allowGuestRequests !== false &&
+          store.state.settings.allowGuestYoutubeRequests !== false;
+        const allowViaGuest = !localClient && url.searchParams.get('guest') === '1' && guestYoutubeAllowed;
+        if (!allowViaGuest && !checkRemoteAuthorized(req, res)) return;
+        if (allowViaGuest) {
+          const ip = getClientIp(req);
+          const now = Date.now();
+          const recent = (guestYoutubeSearchHits.get(ip) || []).filter((ts) => now - ts < 60_000);
+          if (recent.length >= 15) {
+            return sendJson(res, 429, { error: 'Too many searches — please wait a few seconds.' });
+          }
+          recent.push(now);
+          guestYoutubeSearchHits.set(ip, recent);
+        }
         const q = url.searchParams.get('q') || '';
-        const limit = Number(url.searchParams.get('limit')) || 8;
+        const limit = Math.max(1, Math.min(allowViaGuest ? 8 : 15, Number(url.searchParams.get('limit')) || 8));
         try {
           const results = await downloader.searchYoutube(q, limit);
           return sendJson(res, 200, { ok: true, query: q, results });
@@ -743,29 +761,14 @@ export async function createKaraokeServer({
             if (!thumbnail) thumbnail = meta.thumbnail;
           }
         }
-        const trackId = `yt_${videoId}`;
-        const streamTrack = {
-          id: trackId,
-          fileName: `${title || `YouTube (${videoId})`}.youtube`,
-          path: null,
-          sourceFolder: null,
-          title: title || `YouTube Video (${videoId})`,
-          artist: artist || 'YouTube Stream',
-          album: 'YouTube Live Stream',
-          mediaType: 'video',
-          format: 'YT',
-          size: 0,
-          duration: Number.isFinite(Number(body.duration)) && Number(body.duration) > 0 ? Number(body.duration) : null,
-          hasCover: false,
-          hasLyrics: false,
-          isYoutubeStream: true,
-          youtubeId: videoId,
-          youtubeUrl: `https://www.youtube.com/watch?v=${videoId}`,
-          thumbnail: thumbnail || `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
-          available: true,
-          addedAt: Date.now(),
-        };
-        store.upsertTracks([streamTrack]);
+        const streamTrack = store.upsertYoutubeStreamTrack({
+          videoId,
+          title,
+          artist,
+          duration: body.duration,
+          thumbnail,
+        });
+        const trackId = streamTrack.id;
         let queueItem = null;
         if (body.autoQueue || body.playNext) {
           queueItem = store.addToQueue({
@@ -1302,13 +1305,26 @@ export async function createKaraokeServer({
         return sendJson(res, 200, { ok: Boolean(loud), track: store.state.tracks[trackId] });
       }
 
-      // --- GUEST SONG REQUESTS (HOST APPROVAL) ---
+      // --- GUEST SONG REQUESTS (HOST APPROVAL — LOCAL & YOUTUBE STREAM) ---
       if (pathname === '/api/requests' && req.method === 'POST') {
         if (!localClient && store.state.settings.allowGuestRequests === false) {
           return sendJson(res, 403, { error: 'Guest song requests are currently turned off by the host.' });
         }
         const body = await readJsonBody(req);
-        const added = store.addRequest({ trackId: body.trackId, singer: body.singer || '' });
+        const isYoutubeReq = body.type === 'youtube' || (!body.trackId && (body.videoId || body.youtubeId));
+        if (isYoutubeReq && !localClient && store.state.settings.allowGuestYoutubeRequests === false) {
+          return sendJson(res, 403, { error: 'Guest YouTube requests are currently turned off by the host.' });
+        }
+        const added = store.addRequest({
+          trackId: body.trackId,
+          type: isYoutubeReq ? 'youtube' : 'local',
+          videoId: body.videoId || body.youtubeId || '',
+          title: body.title || '',
+          artist: body.artist || body.channel || '',
+          duration: body.duration ?? null,
+          thumbnail: body.thumbnail || '',
+          singer: body.singer || '',
+        });
         if (added.error) return sendJson(res, 400, { error: added.error });
         await store.save();
         broadcastState();
@@ -1351,6 +1367,22 @@ export async function createKaraokeServer({
         return sendJson(res, 200, { ok: true, requests: store.state.requests });
       }
 
+      // --- PER-SONG AUDIO SETTINGS (KEY, TEMPO, VOCAL CUT) ---
+      const audioPrefsMatch = pathname.match(/^\/api\/tracks\/([a-zA-Z0-9_-]+)\/audio-prefs$/);
+      if (audioPrefsMatch && req.method === 'PUT') {
+        if (!checkRemoteAuthorized(req, res)) return;
+        const trackId = audioPrefsMatch[1];
+        const body = await readJsonBody(req);
+        const prefs = store.setTrackAudioPrefs(trackId, {
+          semitones: body.semitones,
+          tempo: body.tempo,
+          vocalCut: body.vocalCut,
+        });
+        await store.save();
+        broadcastState();
+        return sendJson(res, 200, { ok: true, trackId, prefs });
+      }
+
       // --- TRACKS ---
       const trackMatch = pathname.match(/^\/api\/tracks\/([a-zA-Z0-9_-]+)$/);
       if (trackMatch) {
@@ -1372,6 +1404,9 @@ export async function createKaraokeServer({
           }
           if (('tags' in body) && store.state.tracks[trackId]) {
             store.state.tracks[trackId].tags = store.sanitizeTags(body.tags);
+          }
+          if (body.audioPrefs && typeof body.audioPrefs === 'object') {
+            store.setTrackAudioPrefs(trackId, body.audioPrefs);
           }
           await store.save();
           broadcastState();
@@ -1488,6 +1523,36 @@ export async function createKaraokeServer({
         }
       }
 
+      // --- AUTOMATIC LYRICS LOOKUP (LRCLIB) ---
+      const lyricsLookupMatch = pathname.match(/^\/api\/lyrics\/([a-zA-Z0-9_-]+)\/lookup$/);
+      if (lyricsLookupMatch && req.method === 'POST') {
+        if (!checkRemoteAuthorized(req, res)) return;
+        const trackId = lyricsLookupMatch[1];
+        const track = store.state.tracks[trackId];
+        const body = await readJsonBody(req);
+        const title = String(body.title || track?.title || '').trim();
+        const artist = String(body.artist || track?.artist || '').trim();
+        const duration = Number.isFinite(Number(body.duration)) ? Number(body.duration) : track?.duration ?? null;
+        if (!title) {
+          return sendJson(res, 400, { error: 'Track title is required to search lyrics.' });
+        }
+        try {
+          const result = await lyricsLookupFn({ title, artist, duration });
+          if (result?.found && result.text) {
+            autoLyricsMisses.delete(trackId);
+            if (body.save !== false && track) {
+              store.setCustomLyrics(trackId, result.text, result.format || 'lrc');
+              await store.save();
+              broadcastState();
+            }
+            return sendJson(res, 200, { ok: true, ...result });
+          }
+          return sendJson(res, 200, { ok: true, found: false, reason: result?.reason || 'not-found' });
+        } catch (err) {
+          return sendJson(res, 502, { error: err.message || 'Lyrics lookup failed' });
+        }
+      }
+
       // --- LYRICS ---
       const lyricsMatch = pathname.match(/^\/api\/lyrics\/([a-zA-Z0-9_-]+)$/);
       if (lyricsMatch) {
@@ -1514,7 +1579,7 @@ export async function createKaraokeServer({
               // fall through
             }
           }
-          if (track && path.extname(track.path).toLowerCase() === '.mp3') {
+          if (track && track.path && path.extname(track.path).toLowerCase() === '.mp3') {
             const id3 = await readMp3Metadata(track.path, false);
             if (id3?.lyrics) {
               return sendJson(res, 200, {
@@ -1524,12 +1589,45 @@ export async function createKaraokeServer({
               });
             }
           }
+          const wantAuto = url.searchParams.get('auto') === '1';
+          if (
+            wantAuto &&
+            track &&
+            track.mediaType === 'audio' &&
+            store.state.settings.autoLyricsLookup !== false &&
+            !autoLyricsMisses.has(trackId)
+          ) {
+            try {
+              const found = await lyricsLookupFn({
+                title: track.title,
+                artist: track.artist,
+                duration: track.duration,
+              });
+              if (found?.found && found.text) {
+                store.setCustomLyrics(trackId, found.text, found.format || 'lrc');
+                await store.save();
+                broadcastState();
+                return sendJson(res, 200, {
+                  source: 'lrclib',
+                  synced: Boolean(found.synced),
+                  format: found.format || 'lrc',
+                  text: found.text,
+                  matchedTitle: found.matchedTitle || '',
+                  matchedArtist: found.matchedArtist || '',
+                });
+              }
+              autoLyricsMisses.add(trackId);
+            } catch {
+              // ignore transient network lookup error
+            }
+          }
           return sendJson(res, 200, { source: null, format: null, text: '' });
         }
         if (req.method === 'PUT') {
           if (!checkRemoteAuthorized(req, res)) return;
           const body = await readJsonBody(req);
           store.setCustomLyrics(trackId, body.text || '', body.format || 'auto');
+          autoLyricsMisses.delete(trackId);
           await store.save();
           broadcastState();
           return sendJson(res, 200, { ok: true });
