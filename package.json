@@ -1,6 +1,6 @@
 {
   "name": "stagebox-karaoke",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "description": "100% local, zero-subscription desktop karaoke app for MP4 and MP3 files with spoiler-free HDMI TV output, playlists, and Wi-Fi multi-device remote control.",
   "author": "StageBox Karaoke",
   "type": "module",

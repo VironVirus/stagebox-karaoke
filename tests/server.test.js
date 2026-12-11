@@ -2172,4 +2172,77 @@ process.stdout.write('STAGEBOX_TITLE:Mock song\\nSTAGEBOX_FILE:' + file + '\\n')
       await fs.rm(libDir, { recursive: true, force: true });
     }
   });
+
+  it('supports v1.10.0 TV Announcements, Playlist QR on TV, Smart Auto-Playlists & Guest Playlist Deep-Link Requests', async () => {
+    // 1. TV Announcement POST / GET / DELETE
+    const annPost = await fetch(`${baseUrl}/api/tv/announcement`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'Happy Birthday Maya!', style: 'celebration', durationSeconds: 20 }),
+    }).then((r) => r.json());
+    assert.equal(annPost.ok, true);
+    assert.equal(annPost.announcement.text, 'Happy Birthday Maya!');
+    assert.equal(annPost.announcement.style, 'celebration');
+    assert.ok(annPost.announcement.expiresAt > Date.now());
+
+    const annGet = await fetch(`${baseUrl}/api/tv/announcement`).then((r) => r.json());
+    assert.equal(annGet.announcement.text, 'Happy Birthday Maya!');
+
+    const annDel = await fetch(`${baseUrl}/api/tv/announcement`, { method: 'DELETE' }).then((r) => r.json());
+    assert.equal(annDel.ok, true);
+    assert.equal(annDel.announcement, null);
+
+    // 2. Playlist QR endpoint + Live TV QR Overlay (Playlist & Full Songbook)
+    const plCreate = await fetch(`${baseUrl}/api/playlists`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: '90s Throwbacks', items: [] }),
+    }).then((r) => r.json());
+    const plId = plCreate.playlist.id;
+
+    const qrRes = await fetch(`${baseUrl}/api/playlists/${encodeURIComponent(plId)}/qr`).then((r) => r.json());
+    assert.equal(qrRes.ok, true);
+    assert.equal(qrRes.playlistId, plId);
+    assert.equal(qrRes.title, '90s Throwbacks');
+    assert.match(qrRes.url, new RegExp(`/remote\\?view=1&playlist=${plId}`));
+    assert.match(qrRes.qrSvg, /<svg/);
+
+    const pinRes = await fetch(`${baseUrl}/api/tv/qr-overlay`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ active: true, playlistId: plId }),
+    }).then((r) => r.json());
+    assert.equal(pinRes.ok, true);
+    assert.equal(pinRes.overlay.mode, 'playlist');
+    assert.equal(pinRes.overlay.playlistId, plId);
+    assert.match(pinRes.overlay.qrSvg, /<svg/);
+
+    const getOverlay = await fetch(`${baseUrl}/api/tv/qr-overlay`).then((r) => r.json());
+    assert.equal(getOverlay.overlay.playlistId, plId);
+
+    const unpinRes = await fetch(`${baseUrl}/api/tv/qr-overlay`, { method: 'DELETE' }).then((r) => r.json());
+    assert.equal(unpinRes.ok, true);
+    assert.equal(unpinRes.overlay, null);
+
+    // Clean up test playlist
+    await fetch(`${baseUrl}/api/playlists/${encodeURIComponent(plId)}`, { method: 'DELETE' });
+
+    // 3. Verify Host, TV & Remote UI hooks exist
+    const [hostHtml, tvHtml, remoteHtml] = await Promise.all([
+      fetch(`${baseUrl}/`).then((r) => r.text()),
+      fetch(`${baseUrl}/tv`).then((r) => r.text()),
+      fetch(`${baseUrl}/remote`).then((r) => r.text()),
+    ]);
+    assert.match(hostHtml, /id="btn-tv-announce"/);
+    assert.match(hostHtml, /id="modal-tv-announce"/);
+    assert.match(hostHtml, /id="modal-playlist-qr"/);
+    assert.match(hostHtml, /id="btn-pl-qr"/);
+    assert.match(hostHtml, /data-filter-preset="smart:popular"/);
+    assert.match(hostHtml, /data-filter-preset="smart:missing-lyrics"/);
+    assert.match(hostHtml, /id="btn-batch-fetch-lyrics"/);
+    assert.match(tvHtml, /id="tv-announcement-banner"/);
+    assert.match(tvHtml, /id="tv-qr-overlay"/);
+    assert.match(remoteHtml, /id="r-pl-guest-bar"/);
+    assert.match(remoteHtml, /id="r-pl-guest-name"/);
+  });
 });

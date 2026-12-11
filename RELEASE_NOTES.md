@@ -1,7 +1,7 @@
-# StageBox Karaoke 1.9.0
+# StageBox Karaoke 1.10.0
 
-- **Duplicate Finder (with Safe Merge)**: Finds the same song saved twice under different filenames, karaoke channel tags, or formats (MP4 vs MP3), highlights the recommended best copy, and merges playlists, queue items, favorites, lyrics, and saved audio settings onto the kept song (with an opt-in option to move extra files to Trash).
-- **One-Click Title Cleanup**: Previews and strips clutter like `(Karaoke Version)`, `Sing King`, `(Official Video)`, and trailing YouTube IDs across your library while keeping musical descriptors like `(Acoustic)` or `(Male Key)` — without renaming your files on disk and surviving folder rescans.
-- **Printable A–Z Songbook PDF**: Generates a clean, multi-column printable songbook sorted A–Z by artist (or song title) with an embedded Guest QR code for phone browsing & requests — exportable as a PDF in one click on desktop or printable directly from `/songbook`.
+- **Playlist QR Code on HDMI TV & Guest Deep-Linking**: Click **📱 QR** on any karaoke playlist in the sidebar or playlist editor to show a scannable QR code on the host screen and pin it live onto the corner of the HDMI TV (even while a song is playing!). Guests who scan it jump straight into that exact playlist on their phones and can tap **+ Request** on any song in it.
+- **TV Announcements & Shoutout Banner**: Click **📢 TV Shoutout** in the top bar to flash custom messages (with quick presets like *Happy Birthday!*, *Last Call*, and *5-Minute Break*, 3 color themes, and auto-hide or pinned duration) across the HDMI TV without interrupting playback.
+- **Smart Auto-Playlists & Batch LRCLIB Lyrics Fetcher**: Browse built-in dynamic smart lists in the sidebar — **Most Popular**, **Never Sung**, **Short (< 3m)**, **Has Lyrics**, and **Missing MP3 Lyrics** — complete with a one-click batch LRCLIB lyrics fetcher for MP3s.
 
 The installers remain free and unsigned. macOS or Windows may ask for extra confirmation. StageBox does not install updates automatically; quit the app and install the new version manually. Songs and playlists are stored outside the app installer.

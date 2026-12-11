@@ -63,6 +63,11 @@
             HDMI TV
           </button>
 
+          <button id="btn-tv-announce" class="btn btn-secondary" type="button" title="Send a live Shoutout / Announcement banner or QR overlay to the HDMI TV">
+            <span id="tv-announce-dot" class="status-dot" style="display: none"></span>
+            📢 TV Shoutout
+          </button>
+
           <button id="btn-devices" class="btn btn-violet" title="Control from phone/tablet over Wi-Fi and configure HDMI TV privacy">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
               <rect x="5" y="2" width="14" height="20" rx="2" ry="2" />
@@ -476,6 +481,30 @@
               </button>
             </div>
 
+            <div class="sidebar-section">
+              <div class="sidebar-label"><span>Smart Lists</span></div>
+              <button class="sidebar-item" data-browser-view="library" data-filter-preset="smart:popular" type="button">
+                <span class="sidebar-item-text">🔥 Most Popular</span>
+                <span id="badge-smart-popular" class="sidebar-count">0</span>
+              </button>
+              <button class="sidebar-item" data-browser-view="library" data-filter-preset="smart:unplayed" type="button">
+                <span class="sidebar-item-text">🆕 Never Sung</span>
+                <span id="badge-smart-unplayed" class="sidebar-count">0</span>
+              </button>
+              <button class="sidebar-item" data-browser-view="library" data-filter-preset="smart:short" type="button">
+                <span class="sidebar-item-text">⚡ Short (&lt; 3m)</span>
+                <span id="badge-smart-short" class="sidebar-count">0</span>
+              </button>
+              <button class="sidebar-item" data-browser-view="library" data-filter-preset="smart:has-lyrics" type="button">
+                <span class="sidebar-item-text">🎵 Has Lyrics</span>
+                <span id="badge-smart-has-lyrics" class="sidebar-count">0</span>
+              </button>
+              <button class="sidebar-item" data-browser-view="library" data-filter-preset="smart:missing-lyrics" type="button">
+                <span class="sidebar-item-text">📝 Missing MP3 Lyrics</span>
+                <span id="badge-smart-missing-lyrics" class="sidebar-count">0</span>
+              </button>
+            </div>
+
             <div class="sidebar-section sidebar-playlists-section">
               <div class="sidebar-label">
                 <span>Playlists</span>
@@ -549,6 +578,15 @@
 
               <div id="tag-filter-bar" class="folders-bar is-hidden"></div>
 
+              <!-- Smart Batch LRCLIB Lyrics Fetcher Bar (shown on Missing MP3 Lyrics smart list) -->
+              <div id="smart-lyrics-bar" class="smart-action-bar is-hidden">
+                <span id="smart-lyrics-status">MP3s missing synced lyrics — fetch automatically from LRCLIB</span>
+                <div style="display: flex; gap: 6px; align-items: center">
+                  <button id="btn-batch-fetch-lyrics" class="btn btn-cyan btn-sm" type="button">✨ Auto-Fetch Lyrics (First 25)</button>
+                  <button id="btn-batch-fetch-stop" class="btn btn-ghost btn-sm" type="button" style="display: none; color: #ff7a9c">Stop</button>
+                </div>
+              </div>
+
               <!-- Selected Song Manipulation Bar (quick controls for currently highlighted track) -->
               <div id="selected-track-bar" class="selected-track-bar is-hidden">
                 <div class="selected-track-info">
@@ -601,6 +639,7 @@
                     <button id="btn-paste-playlist" class="btn btn-secondary btn-sm" type="button" title="Paste MP4/MP3 files copied in Finder or Explorer into this playlist">Paste</button>
                   </div>
                   <div style="display: flex; gap: 6px; margin-left: auto; flex-wrap: wrap">
+                    <button id="btn-pl-qr" class="btn btn-violet btn-sm" type="button" title="Show this playlist's QR code so guests can scan and pick songs">📱 Playlist QR / TV</button>
                     <button id="btn-pl-queue-append" class="btn btn-cyan btn-sm" type="button">+ Add All to Queue</button>
                     <button id="btn-pl-queue-replace" class="btn btn-primary btn-sm" type="button">&#9654; Play List</button>
                     <button id="btn-pl-rename" class="btn btn-secondary btn-sm" type="button">Rename</button>
@@ -1623,6 +1662,98 @@
         </div>
         <div class="modal-footer">
           <button class="btn btn-primary" type="button" style="margin-left: auto" data-close-modal="modal-library-tools">Done</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal: TV Shoutout / Announcement Banner -->
+    <div id="modal-tv-announce" class="modal-backdrop">
+      <div class="modal-card" style="width: min(560px, 95vw)">
+        <div class="modal-header">
+          <h3>📢 TV Shoutout &amp; On-Screen QR</h3>
+          <button class="btn btn-ghost btn-icon" type="button" data-close-modal="modal-tv-announce">&times;</button>
+        </div>
+        <div class="modal-body">
+          <div class="settings-box">
+            <div style="font-size: 12px; color: var(--text-secondary)">
+              Flash a glowing banner across the HDMI TV without interrupting the current song.
+            </div>
+            <div class="preset-chips" id="ann-preset-chips">
+              <button class="filter-chip" type="button" data-ann-preset="🎂 Happy Birthday! Let's celebrate!">🎂 Happy Birthday!</button>
+              <button class="filter-chip" type="button" data-ann-preset="🎤 Last call for karaoke song requests!">🎤 Last Call</button>
+              <button class="filter-chip" type="button" data-ann-preset="☕ Quick 5-minute intermission — grab a drink!">☕ 5-Min Break</button>
+              <button class="filter-chip" type="button" data-ann-preset="👏 Give it up for our amazing singer!">👏 Applause</button>
+              <button class="filter-chip" type="button" data-ann-preset="📱 Scan the QR code on screen to pick your next song!">📱 Scan QR</button>
+            </div>
+            <input id="ann-text-input" type="text" maxlength="160" placeholder="Type your TV shoutout message…" style="width:100%;height:38px;padding:0 12px;border-radius:10px;background:rgba(0,0,0,0.35);border:1px solid var(--border);font-size:13.5px;color:#fff;outline:none" />
+            <div class="lt-songbook-controls">
+              <label>
+                <span>Banner Style</span>
+                <select id="ann-style-select" class="select-pill" style="height: 34px">
+                  <option value="celebration" selected>🎉 Celebration (Pink / Gold)</option>
+                  <option value="info">ℹ️ Info (Cyan / Slate)</option>
+                  <option value="urgent">🔥 Alert / Last Call (Red / Amber)</option>
+                </select>
+              </label>
+              <label>
+                <span>Display Duration</span>
+                <select id="ann-duration-select" class="select-pill" style="height: 34px">
+                  <option value="10">10 seconds</option>
+                  <option value="20" selected>20 seconds</option>
+                  <option value="30">30 seconds</option>
+                  <option value="0">Stay pinned until cleared</option>
+                </select>
+              </label>
+            </div>
+            <div class="lt-actions" style="justify-content: flex-start">
+              <button id="btn-ann-send" class="btn btn-primary" type="button">Send to HDMI TV</button>
+              <button id="btn-ann-clear" class="btn btn-secondary" type="button">Clear Banner</button>
+            </div>
+            <div id="ann-live-status" style="font-size: 12px; color: #46eeeb; display: none"></div>
+          </div>
+
+          <div class="settings-box">
+            <div class="settings-box-head">
+              <div>
+                <h4>Live QR Overlay on HDMI TV</h4>
+                <p id="tv-qr-status-text" style="margin: 3px 0 0; font-size: 12px; color: var(--text-secondary)">No floating QR code pinned on TV right now.</p>
+              </div>
+            </div>
+            <div class="lt-actions" style="justify-content: flex-start">
+              <button id="btn-tv-qr-songbook" class="btn btn-cyan btn-sm" type="button">📱 Pin Full Songbook QR on TV</button>
+              <button id="btn-tv-qr-hide" class="btn btn-ghost btn-sm" type="button" style="color: #ff7a9c; display: none">Hide QR from TV</button>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-primary" type="button" style="margin-left: auto" data-close-modal="modal-tv-announce">Done</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal: Playlist QR Code for Guests & HDMI TV -->
+    <div id="modal-playlist-qr" class="modal-backdrop">
+      <div class="modal-card" style="width: min(460px, 94vw)">
+        <div class="modal-header">
+          <h3 id="pl-qr-modal-title">📱 Playlist QR Code</h3>
+          <button class="btn btn-ghost btn-icon" type="button" data-close-modal="modal-playlist-qr">&times;</button>
+        </div>
+        <div class="modal-body" style="align-items: center; text-align: center">
+          <p id="pl-qr-modal-sub" style="margin: 0; font-size: 12.5px; color: var(--text-secondary)">
+            Guests scan this code on the same Wi-Fi to browse this playlist and request songs straight to your approval queue.
+          </p>
+          <div id="pl-qr-svg-box" class="pl-qr-large-box"></div>
+          <div class="copy-row" style="width: 100%">
+            <input id="pl-qr-url-input" type="text" readonly value="" />
+            <button id="btn-pl-qr-copy" class="btn btn-secondary btn-sm" type="button">Copy</button>
+          </div>
+          <div id="pl-qr-tv-badge" class="lt-rec-badge" style="display: none">📺 Currently Displayed on HDMI TV</div>
+          <div class="lt-actions" style="justify-content: center; width: 100%">
+            <button id="btn-pl-qr-toggle-tv" class="btn btn-cyan" type="button">📺 Display QR on HDMI TV</button>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-primary" type="button" style="margin-left: auto" data-close-modal="modal-playlist-qr">Done</button>
         </div>
       </div>
     </div>

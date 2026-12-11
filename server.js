@@ -494,6 +494,79 @@ export async function createKaraokeServer({
   const ALLOWED_REACTIONS = new Set(['👏', '🔥', '❤️', '🎤', '🎉', '⭐', '🙌', '💃']);
   const reactionCooldowns = new Map(); // ip -> lastTimestamp
 
+  // Live TV Announcement Banner & Live Playlist/Songbook QR Overlay
+  let tvAnnouncement = null;
+  let tvQrOverlay = null;
+
+  function getActiveAnnouncement() {
+    if (!tvAnnouncement) return null;
+    if (tvAnnouncement.expiresAt && Date.now() >= tvAnnouncement.expiresAt) {
+      tvAnnouncement = null;
+      return null;
+    }
+    return tvAnnouncement;
+  }
+
+  function broadcastAnnouncement() {
+    const active = getActiveAnnouncement();
+    for (const client of sseClients) {
+      sendSseEvent(client, 'announcement', active);
+    }
+  }
+
+  function broadcastTvQrOverlay() {
+    for (const client of sseClients) {
+      sendSseEvent(client, 'tv-qr', tvQrOverlay);
+    }
+  }
+
+  function buildGuestQrPayload({ playlistId = null } = {}) {
+    const addr = server.address();
+    const port = typeof addr === 'object' && addr ? addr.port : Number(process.env.PORT) || 3456;
+    const ips = getLocalLanIps();
+    const primaryIp = ips[0] || '127.0.0.1';
+    if (playlistId) {
+      const pl = store.state.playlists.find((p) => p.id === playlistId);
+      if (!pl) return null;
+      const url = `http://${primaryIp}:${port}/remote?view=1&playlist=${encodeURIComponent(pl.id)}`;
+      let qrSvg = '';
+      try {
+        qrSvg = generateQrSvg(url);
+      } catch {
+        // ignore
+      }
+      return {
+        active: true,
+        mode: 'playlist',
+        playlistId: pl.id,
+        title: pl.name,
+        subtitle: `Scan to pick songs from "${pl.name}"`,
+        songCount: pl.items.length,
+        url,
+        qrSvg,
+        updatedAt: Date.now(),
+      };
+    }
+    const url = `http://${primaryIp}:${port}/remote?view=1`;
+    let qrSvg = '';
+    try {
+      qrSvg = generateQrSvg(url);
+    } catch {
+      // ignore
+    }
+    return {
+      active: true,
+      mode: 'songbook',
+      playlistId: null,
+      title: store.state.settings.partyTitle || 'Full Karaoke Songbook',
+      subtitle: 'Scan to browse all songs & send requests',
+      songCount: Object.keys(store.state.tracks).length,
+      url,
+      qrSvg,
+      updatedAt: Date.now(),
+    };
+  }
+
   function broadcastReaction(reaction) {
     for (const client of sseClients) {
       sendSseEvent(client, 'reaction', reaction);
@@ -673,6 +746,8 @@ export async function createKaraokeServer({
           },
         });
         sendSseEvent(client, 'playback', livePlayback);
+        sendSseEvent(client, 'announcement', getActiveAnnouncement());
+        sendSseEvent(client, 'tv-qr', tvQrOverlay);
         sendSseEvent(client, 'downloads', downloader.getJobs());
         if (localClient) sendSseEvent(client, 'download-batches', downloader.getBatches());
         if (localClient) sendSseEvent(client, 'youtube-auth', downloader.getAuthStatus());
@@ -695,6 +770,8 @@ export async function createKaraokeServer({
           },
           downloads: downloader.getJobs(),
           playback: livePlayback,
+          tvAnnouncement: getActiveAnnouncement(),
+          tvQrOverlay,
           presence: getPresenceSummary(),
           platform: process.platform,
           nativePicker: process.platform === 'darwin',
@@ -1370,6 +1447,80 @@ export async function createKaraokeServer({
         await store.save();
         broadcastState();
         return sendJson(res, 200, { ok: true, requests: store.state.requests });
+      }
+
+      // --- TV ANNOUNCEMENTS & LIVE PLAYLIST/SONGBOOK QR OVERLAY ---
+      if (pathname === '/api/tv/announcement') {
+        if (req.method === 'GET') {
+          return sendJson(res, 200, { ok: true, announcement: getActiveAnnouncement() });
+        }
+        if (req.method === 'POST') {
+          if (!checkRemoteAuthorized(req, res)) return;
+          const body = await readJsonBody(req);
+          const text = String(body.text || '').trim().slice(0, 160);
+          if (!text) return sendJson(res, 400, { error: 'Enter a message to display on the TV.' });
+          const style = ['celebration', 'info', 'urgent'].includes(body.style) ? body.style : 'celebration';
+          const rawSec = Number(body.durationSeconds);
+          const durationSeconds = Number.isFinite(rawSec) ? Math.max(0, Math.min(300, Math.round(rawSec))) : 15;
+          const now = Date.now();
+          tvAnnouncement = {
+            id: `ann_${now.toString(36)}`,
+            text,
+            style,
+            durationSeconds,
+            createdAt: now,
+            expiresAt: durationSeconds > 0 ? now + durationSeconds * 1000 : null,
+          };
+          broadcastAnnouncement();
+          return sendJson(res, 200, { ok: true, announcement: tvAnnouncement });
+        }
+        if (req.method === 'DELETE') {
+          if (!checkRemoteAuthorized(req, res)) return;
+          tvAnnouncement = null;
+          broadcastAnnouncement();
+          return sendJson(res, 200, { ok: true, announcement: null });
+        }
+      }
+
+      if (pathname === '/api/tv/qr-overlay') {
+        if (req.method === 'GET') {
+          return sendJson(res, 200, { ok: true, overlay: tvQrOverlay });
+        }
+        if (req.method === 'DELETE') {
+          if (!checkRemoteAuthorized(req, res)) return;
+          tvQrOverlay = null;
+          broadcastTvQrOverlay();
+          return sendJson(res, 200, { ok: true, overlay: null });
+        }
+        if (req.method === 'PUT' || req.method === 'POST') {
+          if (!checkRemoteAuthorized(req, res)) return;
+          const body = await readJsonBody(req);
+          if (body.active === false) {
+            tvQrOverlay = null;
+            broadcastTvQrOverlay();
+            return sendJson(res, 200, { ok: true, overlay: null });
+          }
+          const playlistId = body.playlistId ? String(body.playlistId).trim() : null;
+          const payload = buildGuestQrPayload({ playlistId });
+          if (!payload) {
+            return sendJson(res, 404, { error: 'Playlist not found' });
+          }
+          tvQrOverlay = payload;
+          broadcastTvQrOverlay();
+          return sendJson(res, 200, { ok: true, overlay: tvQrOverlay });
+        }
+      }
+
+      const playlistQrMatch = pathname.match(/^\/api\/playlists\/([a-zA-Z0-9_-]+)\/qr$/);
+      if (playlistQrMatch && req.method === 'GET') {
+        if (!checkRemoteAuthorized(req, res)) return;
+        const payload = buildGuestQrPayload({ playlistId: playlistQrMatch[1] });
+        if (!payload) return sendJson(res, 404, { error: 'Playlist not found' });
+        return sendJson(res, 200, {
+          ok: true,
+          ...payload,
+          pinnedOnTv: Boolean(tvQrOverlay?.active && tvQrOverlay.playlistId === payload.playlistId),
+        });
       }
 
       // --- LIBRARY TOOLS: DUPLICATE FINDER, TITLE CLEANUP & PRINTABLE SONGBOOK ---

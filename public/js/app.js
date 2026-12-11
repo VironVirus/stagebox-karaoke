@@ -103,6 +103,8 @@ const state = {
   countdown: null,
   scoreCard: null,
   scoreCardTimer: null,
+  tvAnnouncement: null,
+  tvQrOverlay: null,
   // Folder browser state
   browsePath: '',
   browseParent: null,
@@ -981,6 +983,8 @@ function broadcastTvState(force = false) {
 tvChannel.onmessage = (ev) => {
   if (ev.data?.type === 'tv-ready') {
     broadcastTvState(true);
+    if (state.tvAnnouncement) tvChannel.postMessage({ type: 'announcement', announcement: state.tvAnnouncement });
+    if (state.tvQrOverlay) tvChannel.postMessage({ type: 'tv-qr', overlay: state.tvQrOverlay });
   }
 };
 
@@ -1041,6 +1045,26 @@ function connectHostEvents() {
     es.addEventListener('reaction', (ev) => {
       try {
         spawnStageReaction(JSON.parse(ev.data));
+      } catch {
+        // ignore
+      }
+    });
+    es.addEventListener('announcement', (ev) => {
+      try {
+        state.tvAnnouncement = JSON.parse(ev.data);
+        tvChannel.postMessage({ type: 'announcement', announcement: state.tvAnnouncement });
+        updateTvOverlayUiStatus();
+      } catch {
+        // ignore
+      }
+    });
+    es.addEventListener('tv-qr', (ev) => {
+      try {
+        state.tvQrOverlay = JSON.parse(ev.data);
+        tvChannel.postMessage({ type: 'tv-qr', overlay: state.tvQrOverlay });
+        updateTvOverlayUiStatus();
+        renderSidebarPlaylists();
+        if (state.activeTab === 'playlists') renderPlaylists();
       } catch {
         // ignore
       }
@@ -1151,6 +1175,14 @@ function applyServerState(data, { fromSse = false } = {}) {
   if (Array.isArray(data.requests)) state.requests = data.requests;
   if (data.trackAudioPrefs && typeof data.trackAudioPrefs === 'object') {
     state.trackAudioPrefs = { ...data.trackAudioPrefs };
+  }
+  if ('tvAnnouncement' in data) {
+    state.tvAnnouncement = data.tvAnnouncement || null;
+    tvChannel.postMessage({ type: 'announcement', announcement: state.tvAnnouncement });
+  }
+  if ('tvQrOverlay' in data) {
+    state.tvQrOverlay = data.tvQrOverlay || null;
+    tvChannel.postMessage({ type: 'tv-qr', overlay: state.tvQrOverlay });
   }
   state.playlists = data.playlists || [];
   state.history = data.history || [];
@@ -3550,11 +3582,15 @@ function renderSidebarPlaylists() {
   el.sidebarPlaylistsList.innerHTML = state.playlists
     .map((pl) => {
       const isActive = state.activeTab === 'playlists' && state.activePlaylistId === pl.id;
+      const isPinned = Boolean(state.tvQrOverlay?.active && state.tvQrOverlay.playlistId === pl.id);
       return `
-        <button class="sidebar-item ${isActive ? 'active' : ''}" type="button" data-sidebar-pl="${escapeHtml(pl.id)}" title="${escapeHtml(pl.name)} (${pl.items.length} songs)">
-          <span class="sidebar-item-text">📋 ${escapeHtml(pl.name)}</span>
-          <span class="sidebar-count">${pl.items.length}</span>
-        </button>
+        <div class="sidebar-pl-row">
+          <button class="sidebar-item ${isActive ? 'active' : ''}" type="button" data-sidebar-pl="${escapeHtml(pl.id)}" title="${escapeHtml(pl.name)} (${pl.items.length} songs)">
+            <span class="sidebar-item-text">📋 ${escapeHtml(pl.name)}</span>
+            <span class="sidebar-count">${pl.items.length}</span>
+          </button>
+          <button class="sidebar-pl-qr-btn ${isPinned ? 'pinned' : ''}" type="button" data-pl-qr="${escapeHtml(pl.id)}" title="${isPinned ? 'QR code currently shown on HDMI TV (click to manage)' : 'Show QR code for this playlist so guests can scan & pick songs'}">QR</button>
+        </div>
       `;
     })
     .join('');
@@ -3593,6 +3629,7 @@ function renderPlaylists() {
               <div class="item-sub">${count} song${count === 1 ? '' : 's'}${dur}</div>
             </div>
             <div class="item-actions">
+              <button class="btn ${state.tvQrOverlay?.active && state.tvQrOverlay.playlistId === pl.id ? 'btn-primary' : 'btn-violet'} btn-sm" data-pl-qr="${escapeHtml(pl.id)}" title="Show QR code for guests to scan & pick songs">📱 QR</button>
               <button class="btn btn-cyan btn-sm" data-pl-append="${escapeHtml(pl.id)}" title="Add playlist songs to queue">+ Queue</button>
               <button class="btn btn-ghost btn-icon" data-pl-play="${escapeHtml(pl.id)}" title="Replace queue and play playlist">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
@@ -3683,16 +3720,36 @@ function renderPlaylists() {
   wirePlaylistDragAndDrop(pl);
 }
 
+function buildPlayCountMap() {
+  const counts = new Map();
+  for (const h of state.history) {
+    if (h.trackId) counts.set(h.trackId, (counts.get(h.trackId) || 0) + 1);
+  }
+  return counts;
+}
+
 function getFilteredLibraryTracks() {
   const q = state.searchQuery.trim().toLowerCase();
   const activeTag = state.activeTagFilter.trim().toLowerCase();
   const folderFilter = state.folderFilter || '';
+  const playCounts =
+    state.formatFilter === 'smart:popular' ||
+    state.formatFilter === 'smart:unplayed' ||
+    state.librarySort === 'most-sung'
+      ? buildPlayCountMap()
+      : null;
+
   const list = [...state.tracks.values()].filter((t) => {
     if (folderFilter && t.sourceFolder !== folderFilter) return false;
     if (state.formatFilter === 'favorites' && !t.favorite) return false;
     else if (state.formatFilter === 'youtube' && !t.isYoutubeStream) return false;
     else if (state.formatFilter === 'video' && (t.mediaType !== 'video' || t.isYoutubeStream)) return false;
     else if (state.formatFilter === 'audio' && t.mediaType !== 'audio') return false;
+    else if (state.formatFilter === 'smart:popular' && !(playCounts.get(t.id) > 0)) return false;
+    else if (state.formatFilter === 'smart:unplayed' && (playCounts.get(t.id) > 0)) return false;
+    else if (state.formatFilter === 'smart:short' && !(Number(t.duration) > 0 && Number(t.duration) <= 180)) return false;
+    else if (state.formatFilter === 'smart:has-lyrics' && !t.hasLyrics) return false;
+    else if (state.formatFilter === 'smart:missing-lyrics' && !(t.mediaType === 'audio' && !t.hasLyrics)) return false;
     if (activeTag) {
       const tags = Array.isArray(t.tags) ? t.tags.map((x) => x.toLowerCase()) : [];
       if (!tags.includes(activeTag)) return false;
@@ -3707,16 +3764,16 @@ function getFilteredLibraryTracks() {
     );
   });
 
-  if (state.librarySort === 'recent') {
+  if (state.formatFilter === 'smart:popular') {
+    list.sort((a, b) => (playCounts.get(b.id) || 0) - (playCounts.get(a.id) || 0) || a.title.localeCompare(b.title));
+  } else if (state.formatFilter === 'smart:short') {
+    list.sort((a, b) => (a.duration || 9999) - (b.duration || 9999) || a.title.localeCompare(b.title));
+  } else if (state.librarySort === 'recent') {
     list.sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
   } else if (state.librarySort === 'artist') {
     list.sort((a, b) => (a.artist || '').localeCompare(b.artist || '') || a.title.localeCompare(b.title));
   } else if (state.librarySort === 'most-sung') {
-    const counts = new Map();
-    for (const h of state.history) {
-      if (h.trackId) counts.set(h.trackId, (counts.get(h.trackId) || 0) + 1);
-    }
-    list.sort((a, b) => (counts.get(b.id) || 0) - (counts.get(a.id) || 0) || a.title.localeCompare(b.title));
+    list.sort((a, b) => (playCounts.get(b.id) || 0) - (playCounts.get(a.id) || 0) || a.title.localeCompare(b.title));
   } else {
     list.sort((a, b) => a.title.localeCompare(b.title));
   }
@@ -3795,6 +3852,27 @@ function renderLibrary() {
   if (el.badgeFavorites) el.badgeFavorites.textContent = String(allVals.filter((t) => t.favorite).length);
   if (el.badgeVideo) el.badgeVideo.textContent = String(allVals.filter((t) => t.mediaType === 'video' && !t.isYoutubeStream).length);
   if (el.badgeAudio) el.badgeAudio.textContent = String(allVals.filter((t) => t.mediaType === 'audio').length);
+
+  // Update Smart Auto-Playlist badge counts
+  const playCounts = buildPlayCountMap();
+  const popularCount = allVals.filter((t) => playCounts.get(t.id) > 0).length;
+  const shortCount = allVals.filter((t) => Number(t.duration) > 0 && Number(t.duration) <= 180).length;
+  const hasLyricsCount = allVals.filter((t) => t.hasLyrics).length;
+  const missingMp3LyricsCount = allVals.filter((t) => t.mediaType === 'audio' && !t.hasLyrics).length;
+  const bPop = document.getElementById('badge-smart-popular');
+  const bUnp = document.getElementById('badge-smart-unplayed');
+  const bShort = document.getElementById('badge-smart-short');
+  const bHas = document.getElementById('badge-smart-has-lyrics');
+  const bMiss = document.getElementById('badge-smart-missing-lyrics');
+  if (bPop) bPop.textContent = String(popularCount);
+  if (bUnp) bUnp.textContent = String(allVals.length - popularCount);
+  if (bShort) bShort.textContent = String(shortCount);
+  if (bHas) bHas.textContent = String(hasLyricsCount);
+  if (bMiss) bMiss.textContent = String(missingMp3LyricsCount);
+  const smartLyricsBar = document.getElementById('smart-lyrics-bar');
+  if (smartLyricsBar) {
+    smartLyricsBar.classList.toggle('is-hidden', state.formatFilter !== 'smart:missing-lyrics');
+  }
 
   if (state.folders.length > 0) {
     el.foldersBar.classList.remove('is-hidden');
@@ -6862,6 +6940,283 @@ ltEl.btnExportPdf?.addEventListener('click', async () => {
   } else {
     window.open(`/songbook?sort=${encodeURIComponent(sort)}&format=${encodeURIComponent(format)}`, '_blank');
   }
+});
+
+// === TV SHOUTOUTS, PLAYLIST QR OVERLAY & BATCH LRCLIB LYRICS (v1.10.0) ===
+let currentQrModalPlaylistId = null;
+let batchLyricsAbort = false;
+
+const showNightEl = {
+  btnAnnOpen: document.getElementById('btn-tv-announce'),
+  annDot: document.getElementById('tv-announce-dot'),
+  annInput: document.getElementById('ann-text-input'),
+  annStyle: document.getElementById('ann-style-select'),
+  annDuration: document.getElementById('ann-duration-select'),
+  btnAnnSend: document.getElementById('btn-ann-send'),
+  btnAnnClear: document.getElementById('btn-ann-clear'),
+  annLiveStatus: document.getElementById('ann-live-status'),
+  tvQrStatusText: document.getElementById('tv-qr-status-text'),
+  btnTvQrSongbook: document.getElementById('btn-tv-qr-songbook'),
+  btnTvQrHide: document.getElementById('btn-tv-qr-hide'),
+  btnPlQrDetail: document.getElementById('btn-pl-qr'),
+  plQrTitle: document.getElementById('pl-qr-modal-title'),
+  plQrSub: document.getElementById('pl-qr-modal-sub'),
+  plQrSvgBox: document.getElementById('pl-qr-svg-box'),
+  plQrUrlInput: document.getElementById('pl-qr-url-input'),
+  btnPlQrCopy: document.getElementById('btn-pl-qr-copy'),
+  plQrTvBadge: document.getElementById('pl-qr-tv-badge'),
+  btnPlQrToggleTv: document.getElementById('btn-pl-qr-toggle-tv'),
+  btnBatchLyrics: document.getElementById('btn-batch-fetch-lyrics'),
+  btnBatchLyricsStop: document.getElementById('btn-batch-fetch-stop'),
+  smartLyricsStatus: document.getElementById('smart-lyrics-status'),
+};
+
+function updateTvOverlayUiStatus() {
+  const hasAnn = Boolean(state.tvAnnouncement?.text && (!state.tvAnnouncement.expiresAt || state.tvAnnouncement.expiresAt > Date.now()));
+  const hasQr = Boolean(state.tvQrOverlay?.active);
+
+  if (showNightEl.annDot) {
+    showNightEl.annDot.style.display = hasAnn || hasQr ? 'inline-block' : 'none';
+  }
+  if (showNightEl.btnAnnOpen) {
+    showNightEl.btnAnnOpen.classList.toggle('btn-active', hasAnn || hasQr);
+  }
+  if (showNightEl.annLiveStatus) {
+    if (hasAnn) {
+      showNightEl.annLiveStatus.textContent = `Live on TV: "${state.tvAnnouncement.text}"`;
+      showNightEl.annLiveStatus.style.display = 'block';
+    } else {
+      showNightEl.annLiveStatus.style.display = 'none';
+    }
+  }
+  if (showNightEl.tvQrStatusText) {
+    showNightEl.tvQrStatusText.textContent = hasQr
+      ? `Live on TV: ${state.tvQrOverlay.title} (${state.tvQrOverlay.mode === 'playlist' ? 'Playlist QR' : 'Full Songbook QR'})`
+      : 'No floating QR code pinned on TV right now.';
+  }
+  if (showNightEl.btnTvQrHide) {
+    showNightEl.btnTvQrHide.style.display = hasQr ? 'inline-flex' : 'none';
+  }
+  if (currentQrModalPlaylistId && showNightEl.btnPlQrToggleTv) {
+    const pinnedThis = Boolean(hasQr && state.tvQrOverlay.playlistId === currentQrModalPlaylistId);
+    if (showNightEl.plQrTvBadge) showNightEl.plQrTvBadge.style.display = pinnedThis ? 'inline-flex' : 'none';
+    showNightEl.btnPlQrToggleTv.textContent = pinnedThis ? 'Hide QR from HDMI TV' : '📺 Display QR on HDMI TV';
+    showNightEl.btnPlQrToggleTv.className = pinnedThis ? 'btn btn-secondary' : 'btn btn-cyan';
+  }
+  if (showNightEl.btnPlQrDetail && state.activePlaylistId) {
+    const pinnedThis = Boolean(hasQr && state.tvQrOverlay.playlistId === state.activePlaylistId);
+    showNightEl.btnPlQrDetail.textContent = pinnedThis ? '📺 QR Live on TV' : '📱 Playlist QR / TV';
+    showNightEl.btnPlQrDetail.className = pinnedThis ? 'btn btn-cyan btn-sm' : 'btn btn-violet btn-sm';
+  }
+}
+
+async function openPlaylistQrModal(playlistId) {
+  if (!playlistId) return;
+  currentQrModalPlaylistId = playlistId;
+  try {
+    const data = await api(`/api/playlists/${encodeURIComponent(playlistId)}/qr`);
+    if (showNightEl.plQrTitle) showNightEl.plQrTitle.textContent = `📱 ${data.title} — Guest QR`;
+    if (showNightEl.plQrSub) {
+      showNightEl.plQrSub.textContent = `Guests scan this QR code on Wi-Fi to browse "${data.title}" (${data.songCount} song${data.songCount === 1 ? '' : 's'}) and request tracks straight to your queue.`;
+    }
+    if (showNightEl.plQrSvgBox) showNightEl.plQrSvgBox.innerHTML = data.qrSvg || '';
+    if (showNightEl.plQrUrlInput) showNightEl.plQrUrlInput.value = data.url || '';
+    openModal('modal-playlist-qr');
+    updateTvOverlayUiStatus();
+  } catch (err) {
+    toast(err.message || 'Could not generate playlist QR code', 'error');
+  }
+}
+
+showNightEl.btnAnnOpen?.addEventListener('click', () => {
+  updateTvOverlayUiStatus();
+  openModal('modal-tv-announce');
+  setTimeout(() => showNightEl.annInput?.focus(), 40);
+});
+
+document.getElementById('ann-preset-chips')?.addEventListener('click', (e) => {
+  const chip = e.target.closest('[data-ann-preset]');
+  if (!chip || !showNightEl.annInput) return;
+  showNightEl.annInput.value = chip.dataset.annPreset;
+  showNightEl.annInput.focus();
+});
+
+showNightEl.btnAnnSend?.addEventListener('click', async () => {
+  const text = (showNightEl.annInput?.value || '').trim();
+  if (!text) return toast('Type a message for the TV banner first', 'error');
+  try {
+    const res = await api('/api/tv/announcement', {
+      method: 'POST',
+      body: JSON.stringify({
+        text,
+        style: showNightEl.annStyle?.value || 'celebration',
+        durationSeconds: Number(showNightEl.annDuration?.value ?? 20),
+      }),
+    });
+    state.tvAnnouncement = res.announcement;
+    tvChannel.postMessage({ type: 'announcement', announcement: state.tvAnnouncement });
+    updateTvOverlayUiStatus();
+    toast('Sent shoutout banner to HDMI TV!', 'accent');
+  } catch (err) {
+    toast(err.message || 'Could not send TV shoutout', 'error');
+  }
+});
+
+showNightEl.annInput?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    showNightEl.btnAnnSend?.click();
+  }
+});
+
+showNightEl.btnAnnClear?.addEventListener('click', async () => {
+  try {
+    await api('/api/tv/announcement', { method: 'DELETE' });
+    state.tvAnnouncement = null;
+    tvChannel.postMessage({ type: 'announcement', announcement: null });
+    updateTvOverlayUiStatus();
+    toast('Cleared TV banner');
+  } catch (err) {
+    toast(err.message || 'Could not clear TV banner', 'error');
+  }
+});
+
+showNightEl.btnTvQrSongbook?.addEventListener('click', async () => {
+  try {
+    const res = await api('/api/tv/qr-overlay', {
+      method: 'PUT',
+      body: JSON.stringify({ active: true, playlistId: null }),
+    });
+    state.tvQrOverlay = res.overlay;
+    tvChannel.postMessage({ type: 'tv-qr', overlay: state.tvQrOverlay });
+    updateTvOverlayUiStatus();
+    toast('Full Songbook QR code is now displayed on HDMI TV!', 'accent');
+  } catch (err) {
+    toast(err.message || 'Could not show QR on TV', 'error');
+  }
+});
+
+showNightEl.btnTvQrHide?.addEventListener('click', async () => {
+  try {
+    await api('/api/tv/qr-overlay', { method: 'DELETE' });
+    state.tvQrOverlay = null;
+    tvChannel.postMessage({ type: 'tv-qr', overlay: null });
+    updateTvOverlayUiStatus();
+    renderSidebarPlaylists();
+    toast('Hidden floating QR code from HDMI TV');
+  } catch (err) {
+    toast(err.message || 'Could not hide TV QR', 'error');
+  }
+});
+
+showNightEl.btnPlQrDetail?.addEventListener('click', () => {
+  if (state.activePlaylistId) openPlaylistQrModal(state.activePlaylistId);
+});
+
+el.sidebarPlaylistsList?.addEventListener('click', (e) => {
+  const qrBtn = e.target.closest('[data-pl-qr]');
+  if (qrBtn) {
+    e.stopPropagation();
+    openPlaylistQrModal(qrBtn.dataset.plQr);
+  }
+});
+
+el.playlistsList?.addEventListener('click', (e) => {
+  const qrBtn = e.target.closest('[data-pl-qr]');
+  if (qrBtn) {
+    e.stopPropagation();
+    openPlaylistQrModal(qrBtn.dataset.plQr);
+  }
+});
+
+showNightEl.btnPlQrCopy?.addEventListener('click', async () => {
+  const url = showNightEl.plQrUrlInput?.value || '';
+  if (!url) return;
+  try {
+    await navigator.clipboard.writeText(url);
+    toast('Copied guest playlist link!', 'accent');
+  } catch {
+    showNightEl.plQrUrlInput?.select();
+    toast('Link selected — press Cmd/Ctrl+C to copy');
+  }
+});
+
+showNightEl.btnPlQrToggleTv?.addEventListener('click', async () => {
+  if (!currentQrModalPlaylistId) return;
+  const isPinnedThis = Boolean(
+    state.tvQrOverlay?.active && state.tvQrOverlay.playlistId === currentQrModalPlaylistId
+  );
+  try {
+    if (isPinnedThis) {
+      await api('/api/tv/qr-overlay', { method: 'DELETE' });
+      state.tvQrOverlay = null;
+      tvChannel.postMessage({ type: 'tv-qr', overlay: null });
+      toast('Hidden playlist QR from HDMI TV');
+    } else {
+      const res = await api('/api/tv/qr-overlay', {
+        method: 'PUT',
+        body: JSON.stringify({ active: true, playlistId: currentQrModalPlaylistId }),
+      });
+      state.tvQrOverlay = res.overlay;
+      tvChannel.postMessage({ type: 'tv-qr', overlay: state.tvQrOverlay });
+      toast(`Displayed "${res.overlay.title}" QR code on HDMI TV!`, 'accent');
+    }
+    updateTvOverlayUiStatus();
+    renderSidebarPlaylists();
+    if (state.activeTab === 'playlists') renderPlaylists();
+  } catch (err) {
+    toast(err.message || 'Could not update HDMI TV QR overlay', 'error');
+  }
+});
+
+// Batch LRCLIB Lyrics Fetcher for Missing MP3 Lyrics Smart List
+showNightEl.btnBatchLyrics?.addEventListener('click', async () => {
+  const missing = getFilteredLibraryTracks()
+    .filter((t) => t.mediaType === 'audio' && !t.hasLyrics && !t.isSession)
+    .slice(0, 25);
+  if (!missing.length) {
+    toast('No missing MP3 lyrics to fetch!');
+    return;
+  }
+  batchLyricsAbort = false;
+  showNightEl.btnBatchLyrics.disabled = true;
+  if (showNightEl.btnBatchLyricsStop) showNightEl.btnBatchLyricsStop.style.display = 'inline-flex';
+  let foundCount = 0;
+  for (let i = 0; i < missing.length; i++) {
+    if (batchLyricsAbort) break;
+    const t = missing[i];
+    if (showNightEl.smartLyricsStatus) {
+      showNightEl.smartLyricsStatus.textContent = `Searching LRCLIB ${i + 1} / ${missing.length} (${foundCount} found)… ${t.title}`;
+    }
+    try {
+      const res = await api(`/api/lyrics/${encodeURIComponent(t.id)}/lookup`, {
+        method: 'POST',
+        body: JSON.stringify({ save: true }),
+      });
+      if (res?.found) {
+        t.hasLyrics = true;
+        foundCount += 1;
+      }
+    } catch {
+      // keep going
+    }
+    if (i < missing.length - 1 && !batchLyricsAbort) {
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  }
+  showNightEl.btnBatchLyrics.disabled = false;
+  if (showNightEl.btnBatchLyricsStop) showNightEl.btnBatchLyricsStop.style.display = 'none';
+  if (showNightEl.smartLyricsStatus) {
+    showNightEl.smartLyricsStatus.textContent = batchLyricsAbort
+      ? `Stopped — found lyrics for ${foundCount} MP3${foundCount === 1 ? '' : 's'}.`
+      : `Finished! Auto-loaded lyrics for ${foundCount} of ${missing.length} MP3s via LRCLIB.`;
+  }
+  renderLibrary();
+  toast(`Auto-fetched lyrics for ${foundCount} MP3${foundCount === 1 ? '' : 's'}!`, 'accent');
+});
+
+showNightEl.btnBatchLyricsStop?.addEventListener('click', () => {
+  batchLyricsAbort = true;
 });
 
 init();

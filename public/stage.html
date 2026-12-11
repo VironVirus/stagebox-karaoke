@@ -187,6 +187,103 @@
       .tv-cd-rotation strong {
         color: #fde68a;
       }
+      /* Live TV Announcement / Shoutout Banner */
+      .tv-announcement-banner {
+        position: absolute;
+        left: 50%;
+        bottom: 26px;
+        transform: translateX(-50%) translateY(20px);
+        max-width: min(860px, 86vw);
+        padding: 14px 26px;
+        border-radius: 99px;
+        z-index: 26;
+        display: inline-flex;
+        align-items: center;
+        gap: 12px;
+        font-size: clamp(18px, 2.2vw, 28px);
+        font-weight: 800;
+        letter-spacing: -0.01em;
+        color: #fff;
+        box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55);
+        backdrop-filter: blur(14px);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.28s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      .tv-announcement-banner.visible {
+        opacity: 1;
+        transform: translateX(-50%) translateY(0);
+      }
+      .tv-announcement-banner.style-celebration {
+        background: linear-gradient(135deg, rgba(255, 46, 99, 0.92), rgba(245, 158, 11, 0.9));
+        border: 1.5px solid rgba(255, 255, 255, 0.38);
+      }
+      .tv-announcement-banner.style-info {
+        background: linear-gradient(135deg, rgba(8, 145, 178, 0.92), rgba(15, 23, 42, 0.92));
+        border: 1.5px solid rgba(8, 217, 214, 0.55);
+      }
+      .tv-announcement-banner.style-urgent {
+        background: linear-gradient(135deg, rgba(220, 38, 38, 0.94), rgba(234, 88, 12, 0.92));
+        border: 1.5px solid rgba(254, 215, 170, 0.6);
+      }
+      /* Live Floating Playlist / Songbook QR Overlay on HDMI TV */
+      .tv-qr-overlay {
+        position: absolute;
+        right: 22px;
+        bottom: 24px;
+        z-index: 24;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 10px 14px 10px 10px;
+        border-radius: 16px;
+        background: rgba(9, 12, 22, 0.88);
+        border: 1.5px solid rgba(8, 217, 214, 0.55);
+        box-shadow: 0 14px 36px rgba(0, 0, 0, 0.58);
+        backdrop-filter: blur(14px);
+        max-width: min(330px, 44vw);
+        transition: opacity 0.25s ease, transform 0.25s ease;
+      }
+      .tv-qr-overlay.is-hidden {
+        display: none;
+      }
+      .tv-qr-overlay-box {
+        width: 108px;
+        height: 108px;
+        padding: 6px;
+        border-radius: 10px;
+        background: #fff;
+        flex-shrink: 0;
+      }
+      .tv-qr-overlay-box svg {
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+      .tv-qr-overlay-meta {
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+      }
+      .tv-qr-overlay-tag {
+        font-size: 10px;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: #46eeeb;
+      }
+      .tv-qr-overlay-title {
+        font-size: 15px;
+        font-weight: 800;
+        color: #fff;
+        line-height: 1.2;
+        overflow-wrap: anywhere;
+      }
+      .tv-qr-overlay-sub {
+        font-size: 11.5px;
+        color: var(--text-secondary);
+      }
     </style>
   </head>
   <body>
@@ -273,6 +370,17 @@
         </div>
 
         <div id="tv-reactions-layer" class="reactions-layer"></div>
+        <div id="tv-announcement-banner" class="tv-announcement-banner style-celebration" role="status" aria-live="polite">
+          <span id="tv-announcement-text"></span>
+        </div>
+        <div id="tv-qr-overlay" class="tv-qr-overlay is-hidden" aria-label="Scan to pick songs">
+          <div id="tv-qr-overlay-box" class="tv-qr-overlay-box"></div>
+          <div class="tv-qr-overlay-meta">
+            <span id="tv-qr-overlay-tag" class="tv-qr-overlay-tag">Scan to Pick Songs</span>
+            <strong id="tv-qr-overlay-title" class="tv-qr-overlay-title"></strong>
+            <span id="tv-qr-overlay-sub" class="tv-qr-overlay-sub"></span>
+          </div>
+        </div>
         <div id="tv-score-card" class="score-card-overlay is-hidden">
           <div id="tv-score-stars" class="score-card-stars"></div>
           <div id="tv-score-num" class="score-card-num">95</div>
@@ -330,7 +438,49 @@
       const cdRotation = document.getElementById('tv-cd-rotation');
       const cdBgPill = document.getElementById('tv-cd-bg-pill');
       const reactionsLayer = document.getElementById('tv-reactions-layer');
+      const annBanner = document.getElementById('tv-announcement-banner');
+      const annText = document.getElementById('tv-announcement-text');
+      const qrOverlayEl = document.getElementById('tv-qr-overlay');
+      const qrOverlayBox = document.getElementById('tv-qr-overlay-box');
+      const qrOverlayTag = document.getElementById('tv-qr-overlay-tag');
+      const qrOverlayTitle = document.getElementById('tv-qr-overlay-title');
+      const qrOverlaySub = document.getElementById('tv-qr-overlay-sub');
       const scoreCardEl = document.getElementById('tv-score-card');
+      let annExpireTimer = null;
+
+      function applyAnnouncement(ann) {
+        clearTimeout(annExpireTimer);
+        if (!annBanner || !annText) return;
+        if (!ann || !ann.text) {
+          annBanner.classList.remove('visible');
+          return;
+        }
+        const remainingMs = ann.expiresAt ? ann.expiresAt - Date.now() : null;
+        if (remainingMs !== null && remainingMs <= 0) {
+          annBanner.classList.remove('visible');
+          return;
+        }
+        const style = ['celebration', 'info', 'urgent'].includes(ann.style) ? ann.style : 'celebration';
+        annBanner.className = `tv-announcement-banner style-${style} visible`;
+        annText.textContent = ann.text;
+        if (remainingMs !== null) {
+          annExpireTimer = setTimeout(() => annBanner.classList.remove('visible'), remainingMs);
+        }
+      }
+
+      function applyQrOverlay(overlay) {
+        if (!qrOverlayEl) return;
+        if (!overlay || !overlay.active || !overlay.qrSvg) {
+          qrOverlayEl.classList.add('is-hidden');
+          return;
+        }
+        qrOverlayBox.innerHTML = overlay.qrSvg;
+        qrOverlayTag.textContent = overlay.mode === 'playlist' ? 'Scan Playlist to Request' : 'Scan Songbook to Request';
+        qrOverlayTitle.textContent = overlay.title || 'Karaoke Songbook';
+        const countStr = typeof overlay.songCount === 'number' ? `${overlay.songCount} song${overlay.songCount === 1 ? '' : 's'}` : '';
+        qrOverlaySub.textContent = countStr ? `${countStr} • Point camera to choose` : 'Point camera to choose songs';
+        qrOverlayEl.classList.remove('is-hidden');
+      }
       const scoreStarsEl = document.getElementById('tv-score-stars');
       const scoreNumEl = document.getElementById('tv-score-num');
       const scoreTitleEl = document.getElementById('tv-score-title');
@@ -738,7 +888,16 @@
       // 1. Primary low-latency sync on same Mac via BroadcastChannel
       channel.onmessage = (ev) => {
         const msg = ev.data;
-        if (!msg || msg.type !== 'state') return;
+        if (!msg) return;
+        if (msg.type === 'announcement') {
+          applyAnnouncement(msg.announcement);
+          return;
+        }
+        if (msg.type === 'tv-qr') {
+          applyQrOverlay(msg.overlay);
+          return;
+        }
+        if (msg.type !== 'state') return;
         lastBroadcastChannelAt = Date.now();
         applyPlaybackState(msg);
       };
@@ -797,6 +956,22 @@
       es.addEventListener('reaction', (ev) => {
         try {
           spawnFloatingReaction(JSON.parse(ev.data));
+        } catch {
+          // ignore
+        }
+      });
+
+      es.addEventListener('announcement', (ev) => {
+        try {
+          applyAnnouncement(JSON.parse(ev.data));
+        } catch {
+          // ignore
+        }
+      });
+
+      es.addEventListener('tv-qr', (ev) => {
+        try {
+          applyQrOverlay(JSON.parse(ev.data));
         } catch {
           // ignore
         }

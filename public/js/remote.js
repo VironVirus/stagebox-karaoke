@@ -3,6 +3,7 @@ import { showConfirmDialog, showPromptDialog } from './dialogs.js';
 
 const params = new URLSearchParams(window.location.search);
 const isViewOnly = params.get('view') === '1' || params.get('mode') === 'view';
+const initialPlaylistId = (params.get('playlist') || '').trim();
 
 const rState = {
   tracks: new Map(),
@@ -25,8 +26,8 @@ const rState = {
     singer: '',
     track: null,
   },
-  activeTab: isViewOnly ? 'playlists' : 'queue',
-  activePlaylistId: null,
+  activeTab: initialPlaylistId ? 'playlists' : isViewOnly ? 'playlists' : 'queue',
+  activePlaylistId: initialPlaylistId || null,
   pendingTrackId: null,
   searchQuery: '',
   formatFilter: 'all',
@@ -84,6 +85,8 @@ const el = {
   libList: document.getElementById('r-lib-list'),
   guestReqBar: document.getElementById('r-guest-req-bar'),
   guestName: document.getElementById('r-guest-name'),
+  plGuestBar: document.getElementById('r-pl-guest-bar'),
+  plGuestName: document.getElementById('r-pl-guest-name'),
   guestYtBox: document.getElementById('r-guest-yt-box'),
   guestYtQuery: document.getElementById('r-guest-yt-query'),
   guestYtSearch: document.getElementById('r-guest-yt-search'),
@@ -240,6 +243,9 @@ function applyState(data) {
   }
   if (isViewOnly && el.guestReqBar) {
     el.guestReqBar.style.display = rState.settings.allowGuestRequests !== false ? 'flex' : 'none';
+  }
+  if (isViewOnly && el.plGuestBar) {
+    el.plGuestBar.style.display = rState.settings.allowGuestRequests !== false ? 'flex' : 'none';
   }
   if (isViewOnly && el.guestYtBox) {
     const ytReqAllowed =
@@ -557,7 +563,7 @@ function renderPlaylists() {
     .map((it, idx) => {
       const t = rState.tracks.get(it.trackId);
       if (!t) return '';
-      const fmtClass = t.mediaType === 'video' ? 'mp4' : 'mp3';
+      const fmtClass = t.isYoutubeStream ? 'yt' : t.mediaType === 'video' ? 'mp4' : 'mp3';
       return `
         <div class="queue-item">
           <span class="queue-pos">${String(idx + 1).padStart(2, '0')}</span>
@@ -576,7 +582,11 @@ function renderPlaylists() {
                   <button class="btn btn-cyan btn-sm" data-rpli-queue="${escapeHtml(t.id)}">+ Q</button>
                   <button class="btn btn-ghost btn-icon" data-rpli-del="${idx}" title="Remove">&times;</button>
                 </div>`
-              : ''
+              : rState.settings.allowGuestRequests !== false
+                ? `<div class="item-actions">
+                    <button class="btn ${rState.requestedTrackIds.has(t.id) ? 'btn-secondary' : 'btn-cyan'} btn-sm" data-rpli-req="${escapeHtml(t.id)}">${rState.requestedTrackIds.has(t.id) ? 'Requested ✓' : '+ Request'}</button>
+                  </div>`
+                : ''
           }
         </div>
       `;
@@ -1105,6 +1115,27 @@ el.plItems.addEventListener('click', async (e) => {
   if (down) return movePlaylistItem(pl, Number(down.dataset.rpliDown), Number(down.dataset.rpliDown) + 1);
   const q = e.target.closest('[data-rpli-queue]');
   if (q) return remoteEnqueue(q.dataset.rpliQueue);
+  const reqBtn = e.target.closest('[data-rpli-req]');
+  if (reqBtn) {
+    const tid = reqBtn.dataset.rpliReq;
+    const guestName = (el.plGuestName?.value || el.guestName?.value || '').trim();
+    try {
+      const res = await fetch('/api/requests', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ trackId: tid, singer: guestName }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Could not submit request');
+      rState.requestedTrackIds.add(tid);
+      renderPlaylists();
+      renderLibrary();
+      toast('Song requested! Waiting for host approval.', 'accent');
+    } catch (err) {
+      toast(err.message || 'Could not submit request', 'error');
+    }
+    return;
+  }
   const del = e.target.closest('[data-rpli-del]');
   if (del) {
     const idx = Number(del.dataset.rpliDel);
@@ -1236,6 +1267,17 @@ el.guestYtResults?.addEventListener('click', async (e) => {
     toast('YouTube song requested! Waiting for host approval.', 'accent');
   } catch (err) {
     toast(err.message || 'Could not submit YouTube request', 'error');
+  }
+});
+
+el.guestName?.addEventListener('input', () => {
+  if (el.plGuestName && el.plGuestName.value !== el.guestName.value) {
+    el.plGuestName.value = el.guestName.value;
+  }
+});
+el.plGuestName?.addEventListener('input', () => {
+  if (el.guestName && el.guestName.value !== el.plGuestName.value) {
+    el.guestName.value = el.plGuestName.value;
   }
 });
 

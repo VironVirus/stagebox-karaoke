@@ -1,9 +1,9 @@
 {
-  "version": "1.9.0",
-  "title": "Library Tools Pack: Duplicate Finder, One-Click Title Cleanup & Printable Songbook PDF",
+  "version": "1.10.0",
+  "title": "Playlist QR on TV, TV Shoutout Banners & Smart Auto-Playlists",
   "changes": [
-    "Added a Duplicate Finder that spots duplicate songs saved under different filenames or formats, recommends the best copy, and safely merges queue/playlists/favorites onto the kept track (with optional Move to Trash).",
-    "Added One-Click Title Cleanup with a before/after preview to strip karaoke clutter like (Karaoke Version) and Sing King while preserving musical tags and surviving folder rescans.",
-    "Added a Printable A-Z Songbook sorted by artist or title with an embedded Guest QR code and one-click PDF export."
+    "Added Playlist QR codes that DJs can display on the Host screen or pin live onto the HDMI TV so guests can scan straight into a specific karaoke playlist and tap + Request on their phones.",
+    "Added TV Announcements & Shoutout Banners (with quick presets, 3 visual styles, and timed or pinned display) that animate smoothly on the HDMI TV without interrupting the song.",
+    "Added Smart Auto-Playlists (Most Popular, Never Sung, Short < 3m, Has Lyrics, Missing MP3 Lyrics) plus a one-click batch LRCLIB lyrics fetcher for missing MP3 lyrics."
   ]
 }
