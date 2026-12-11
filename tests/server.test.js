@@ -22,6 +22,12 @@ import { parseVolumeDetectOutput, computeNormalizationGain } from '../lib/loudne
 import { MicScoreTracker, computeFinalKaraokeScore } from '../public/js/scoring.js';
 import { parseLyricsAuto, getActiveLyricIndex } from '../public/js/lyrics.js';
 import { cleanLyricsQueryText, extractSearchFields, lookupLyricsFromLrclib } from '../lib/lyrics-lookup.js';
+import {
+  cleanTrackTitleAndArtist,
+  previewTitleCleanup,
+  findDuplicateGroups,
+  buildSongbookData,
+} from '../lib/library-tools.js';
 
 /** Builds a minimal valid ID3v2.3 header with TIT2, TPE1, USLT, and APIC frames */
 function buildSyntheticMp3WithId3({ title, artist, lyrics }) {
@@ -2033,6 +2039,137 @@ process.stdout.write('STAGEBOX_TITLE:Mock song\\nSTAGEBOX_FILE:' + file + '\\n')
       isolatedSrv.folderWatcher.closeAll();
       await new Promise((resolve) => isolatedSrv.server.close(resolve));
       await fs.rm(isolatedDir, { recursive: true, force: true });
+    }
+  });
+
+  it('supports Library Tools upgrades 9-11: Duplicate Finder with safe merge, One-Click Title Cleanup, and Printable A-Z Songbook', async () => {
+    // 9a. Unit tests for Title Cleanup (removes karaoke clutter while keeping musical tags)
+    const cleaned1 = cleanTrackTitleAndArtist({
+      title: 'Adele - Hello (Karaoke Version) [dQw4w9WgXcQ]',
+      artist: 'Sing King Karaoke',
+    });
+    assert.equal(cleaned1.changed, true);
+    assert.equal(cleaned1.artist, 'Adele');
+    assert.equal(cleaned1.title, 'Hello');
+
+    const cleaned2 = cleanTrackTitleAndArtist({
+      title: 'Shallow (Acoustic) (Official Video) - Sing King',
+      artist: 'Lady Gaga & Bradley Cooper',
+    });
+    assert.equal(cleaned2.changed, true);
+    assert.equal(cleaned2.title, 'Shallow (Acoustic)');
+    assert.equal(cleaned2.artist, 'Lady Gaga & Bradley Cooper');
+
+    // 9b. End-to-end server test for Duplicate Finder, Title Cleanup (surviving rescan), and Printable Songbook
+    const libDir = await fs.mkdtemp(path.join(os.tmpdir(), 'stagebox-libtools-'));
+    const libData = path.join(libDir, 'data');
+    const libMedia = path.join(libDir, 'media');
+    await fs.mkdir(libMedia, { recursive: true });
+    await fs.writeFile(
+      path.join(libMedia, 'Adele - Hello (Karaoke Version) [Sing King].mp4'),
+      Buffer.alloc(2048, 1)
+    );
+    await fs.writeFile(
+      path.join(libMedia, 'Hello - Adele (Karaoke).mp3'),
+      Buffer.alloc(512, 2)
+    );
+    await fs.writeFile(
+      path.join(libMedia, 'Queen - Bohemian Rhapsody (Karaoke Version).mp4'),
+      Buffer.alloc(1024, 3)
+    );
+
+    const srv = await createKaraokeServer({
+      dataDir: libData,
+      defaultFolderDir: libMedia,
+      batchDelayMinMs: 0,
+      batchDelayMaxMs: 0,
+    });
+    const libPort = await new Promise((resolve) => {
+      srv.server.listen(0, '127.0.0.1', () => resolve(srv.server.address().port));
+    });
+    const libUrl = `http://127.0.0.1:${libPort}`;
+
+    try {
+      // 9. Duplicate Finder finds both Adele Hello copies (even reversed Artist-Title / MP4 vs MP3)
+      const dupRes = await fetch(`${libUrl}/api/library/duplicates`).then((r) => r.json());
+      assert.equal(dupRes.ok, true);
+      assert.equal(dupRes.groupCount, 1);
+      assert.equal(dupRes.extraTrackCount, 1);
+      const group = dupRes.groups[0];
+      assert.equal(group.tracks.length, 2);
+      const mp4Copy = group.tracks.find((t) => t.mediaType === 'video');
+      const mp3Copy = group.tracks.find((t) => t.mediaType === 'audio');
+      assert.ok(mp4Copy && mp3Copy);
+      assert.equal(group.recommendedKeepId, mp4Copy.id, 'MP4 copy should be recommended over MP3');
+
+      // Put the duplicate MP3 copy in a playlist & queue, then resolve keeping MP4 -> playlist & queue repoint!
+      const plRes = await fetch(`${libUrl}/api/playlists`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Show Set', items: [{ trackId: mp3Copy.id, singer: 'Maya' }] }),
+      }).then((r) => r.json());
+      await fetch(`${libUrl}/api/queue/add`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ trackId: mp3Copy.id, singer: 'Sam' }),
+      });
+
+      const resolveRes = await fetch(`${libUrl}/api/library/duplicates/resolve`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ keepId: mp4Copy.id, removeIds: [mp3Copy.id], deleteFiles: true }),
+      }).then((r) => r.json());
+      assert.equal(resolveRes.ok, true);
+      assert.equal(resolveRes.removedCount, 1);
+      assert.equal(resolveRes.deletedFilesCount, 1);
+
+      const stateAfterDup = await fetch(`${libUrl}/api/state`).then((r) => r.json());
+      assert.equal(stateAfterDup.tracks.length, 2);
+      assert.equal(stateAfterDup.queue[0].trackId, mp4Copy.id, 'Queue should repoint to kept song');
+      const updatedPl = stateAfterDup.playlists.find((p) => p.id === plRes.playlist.id);
+      assert.equal(updatedPl.items[0].trackId, mp4Copy.id, 'Playlist should repoint to kept song');
+
+      // 10. Title Cleanup preview & one-click apply (and survives folder rescan!)
+      const previewRes = await fetch(`${libUrl}/api/library/title-cleanup/preview`).then((r) => r.json());
+      assert.equal(previewRes.ok, true);
+      assert.equal(previewRes.total, 2);
+
+      const applyRes = await fetch(`${libUrl}/api/library/title-cleanup/apply`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      }).then((r) => r.json());
+      assert.equal(applyRes.ok, true);
+      assert.equal(applyRes.updatedCount, 2);
+
+      // Rescan folder and verify cleaned titles are preserved!
+      await fetch(`${libUrl}/api/folders/rescan`, { method: 'POST' });
+      const stateAfterClean = await fetch(`${libUrl}/api/state`).then((r) => r.json());
+      const adeleTrack = stateAfterClean.tracks.find((t) => t.id === mp4Copy.id);
+      assert.equal(adeleTrack.title, 'Hello');
+      assert.equal(adeleTrack.artist, 'Adele');
+
+      // 11. Printable A-Z Songbook API & HTML page with Guest QR code
+      const sbData = await fetch(`${libUrl}/api/songbook?sort=artist&format=all`).then((r) => r.json());
+      assert.equal(sbData.ok, true);
+      assert.equal(sbData.totalTracks, 2);
+      assert.equal(sbData.totalArtists, 2);
+      assert.deepEqual(sbData.sections.map((s) => s.letter), ['A', 'Q']);
+      assert.equal(sbData.sections[0].items[0].artist, 'Adele');
+      assert.equal(sbData.sections[0].items[0].title, 'Hello');
+      assert.match(sbData.qrSvg, /<svg/);
+
+      const sbHtml = await fetch(`${libUrl}/songbook`).then((r) => r.text());
+      assert.match(sbHtml, /StageBox Printable Songbook/);
+      assert.match(sbHtml, /@media print/);
+
+      const hostHtml = await fetch(`${libUrl}/`).then((r) => r.text());
+      assert.match(hostHtml, /id="modal-library-tools"/);
+      assert.match(hostHtml, /id="btn-export-songbook-pdf"/);
+    } finally {
+      srv.folderWatcher.closeAll();
+      await new Promise((resolve) => srv.server.close(resolve));
+      await fs.rm(libDir, { recursive: true, force: true });
     }
   });
 });

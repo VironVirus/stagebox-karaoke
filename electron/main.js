@@ -620,6 +620,68 @@ function registerIpcHandlers() {
     return karaokeFolderPath ? shell.openPath(karaokeFolderPath) : '';
   });
 
+  ipcMain.handle('desktop:trash-files', async (_event, filePaths) => {
+    const list = Array.isArray(filePaths) ? filePaths.filter((p) => typeof p === 'string' && p.trim()) : [];
+    let trashed = 0;
+    const failed = [];
+    for (const filePath of list) {
+      try {
+        await shell.trashItem(filePath);
+        trashed += 1;
+      } catch (err) {
+        failed.push({ path: filePath, error: err?.message || 'Could not move to Trash' });
+      }
+    }
+    return { ok: true, trashed, failed };
+  });
+
+  ipcMain.handle('desktop:export-songbook-pdf', async (_event, opts = {}) => {
+    const sort = opts?.sort === 'title' ? 'title' : 'artist';
+    const format = ['video', 'audio', 'all'].includes(opts?.format) ? opts.format : 'all';
+    const defaultName = `StageBox-Karaoke-Songbook-${sort === 'title' ? 'By-Title' : 'By-Artist'}.pdf`;
+    const saveRes = await dialog.showSaveDialog(mainWindow, {
+      title: 'Save Printable Karaoke Songbook PDF',
+      defaultPath: path.join(app.getPath('documents'), defaultName),
+      filters: [{ name: 'PDF Document', extensions: ['pdf'] }],
+    });
+    if (saveRes.canceled || !saveRes.filePath) {
+      return { ok: false, canceled: true };
+    }
+
+    const pdfWin = new BrowserWindow({
+      show: false,
+      width: 1024,
+      height: 1400,
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+      },
+    });
+    try {
+      const targetUrl = `http://127.0.0.1:${serverPort}/songbook?sort=${encodeURIComponent(sort)}&format=${encodeURIComponent(format)}&print=1`;
+      await pdfWin.loadURL(targetUrl);
+      // Wait for songbook JSON + DOM rendering to finish (up to 15s for 10,000+ songs)
+      for (let i = 0; i < 150; i++) {
+        const ready = await pdfWin.webContents.executeJavaScript('Boolean(window.__songbookReady)').catch(() => false);
+        if (ready) break;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      await new Promise((r) => setTimeout(r, 150));
+      const pdfBuffer = await pdfWin.webContents.printToPDF({
+        printBackground: true,
+        pageSize: 'A4',
+        margins: { top: 0.35, bottom: 0.35, left: 0.35, right: 0.35 },
+      });
+      fs.writeFileSync(saveRes.filePath, pdfBuffer);
+      shell.showItemInFolder(saveRes.filePath);
+      return { ok: true, filePath: saveRes.filePath, bytes: pdfBuffer.length };
+    } catch (err) {
+      return { ok: false, error: err?.message || 'PDF export failed' };
+    } finally {
+      if (!pdfWin.isDestroyed()) pdfWin.close();
+    }
+  });
+
   ipcMain.handle('desktop:youtube-signin', async () => {
     await shell.openExternal('https://www.youtube.com/');
     return { ok: true, openedExternal: true };

@@ -1,11 +1,9 @@
 {
-  "version": "1.8.0",
-  "title": "Show Night Pack: Auto LRCLIB Lyrics, Per-Song Key/Tempo Memory, TV Singer Rotation, Instant Preloading & Guest YouTube Requests",
+  "version": "1.9.0",
+  "title": "Library Tools Pack: Duplicate Finder, One-Click Title Cleanup & Printable Songbook PDF",
   "changes": [
-    "Added automatic synced lyrics lookup via LRCLIB for MP3s plus a manual Auto-Find Lyrics button in the Lyrics Editor.",
-    "Remembered Key, Tempo, and Vocal Cut settings per song automatically (persisted and included in Backup & Restore).",
-    "Added a Spoiler-Free Singer Rotation Board on the HDMI TV showing upcoming singers (Next Up: Maya) with song titles still hidden.",
-    "Added background next-song preloading on Host and double-buffered standby video switching on HDMI TV for instant, flash-free changeovers.",
-    "Added Guest YouTube Search & Stream Requests on phones so guests can search YouTube and hosts can approve requests straight into the queue as direct streams."
+    "Added a Duplicate Finder that spots duplicate songs saved under different filenames or formats, recommends the best copy, and safely merges queue/playlists/favorites onto the kept track (with optional Move to Trash).",
+    "Added One-Click Title Cleanup with a before/after preview to strip karaoke clutter like (Karaoke Version) and Sing King while preserving musical tags and surviving folder rescans.",
+    "Added a Printable A-Z Songbook sorted by artist or title with an embedded Guest QR code and one-click PDF export."
   ]
 }

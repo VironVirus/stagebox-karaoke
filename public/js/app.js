@@ -6489,4 +6489,379 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
+// === LIBRARY TOOLS (v1.9.0: DUPLICATE FINDER, TITLE CLEANUP & PRINTABLE SONGBOOK PDF) ===
+const ltState = {
+  activeTab: 'duplicates',
+  dupGroups: [],
+  dupKeepChoices: new Map(), // groupKey -> keepId
+  dupRenderLimit: 60,
+  cleanItems: [],
+  cleanSelectedIds: new Set(),
+  cleanRenderLimit: 100,
+};
+
+const ltEl = {
+  modal: document.getElementById('modal-library-tools'),
+  btnOpen: document.getElementById('btn-open-library-tools'),
+  btnSideDup: document.getElementById('btn-sidebar-duplicates'),
+  btnSideClean: document.getElementById('btn-sidebar-cleanup'),
+  btnSideSongbook: document.getElementById('btn-sidebar-songbook'),
+  dupSummary: document.getElementById('lt-dup-summary'),
+  dupList: document.getElementById('lt-dup-list'),
+  btnDupScan: document.getElementById('btn-lt-dup-scan'),
+  btnDupCleanAll: document.getElementById('btn-lt-dup-clean-all'),
+  chkDupTrash: document.getElementById('chk-lt-dup-trash'),
+  cleanSummary: document.getElementById('lt-clean-summary'),
+  cleanList: document.getElementById('lt-clean-list'),
+  btnCleanToggleAll: document.getElementById('btn-lt-clean-toggle-all'),
+  btnCleanApply: document.getElementById('btn-lt-clean-apply'),
+  sbSort: document.getElementById('lt-sb-sort'),
+  sbFormat: document.getElementById('lt-sb-format'),
+  sbQrBox: document.getElementById('lt-sb-qr-box'),
+  sbTitle: document.getElementById('lt-sb-title'),
+  sbStats: document.getElementById('lt-sb-stats'),
+  sbUrl: document.getElementById('lt-sb-url'),
+  btnExportPdf: document.getElementById('btn-export-songbook-pdf'),
+  btnPreviewSb: document.getElementById('btn-preview-songbook'),
+};
+
+function formatFileSizeMb(bytes) {
+  const b = Number(bytes) || 0;
+  if (b <= 0) return '';
+  if (b >= 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(b / 1024))} KB`;
+}
+
+function switchLibraryToolsTab(tab) {
+  ltState.activeTab = tab;
+  document.querySelectorAll('[data-lt-tab]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.ltTab === tab);
+  });
+  ['duplicates', 'cleanup', 'songbook'].forEach((name) => {
+    document.getElementById(`lt-pane-${name}`)?.classList.toggle('active', name === tab);
+  });
+  if (tab === 'duplicates') loadDuplicateGroups();
+  else if (tab === 'cleanup') loadTitleCleanupPreview();
+  else if (tab === 'songbook') loadSongbookPreviewSummary();
+}
+
+function openLibraryToolsModal(tab = 'duplicates') {
+  openModal('modal-library-tools');
+  switchLibraryToolsTab(tab);
+}
+
+async function loadDuplicateGroups() {
+  if (!ltEl.dupSummary || !ltEl.dupList) return;
+  ltEl.dupSummary.textContent = 'Scanning library for duplicates…';
+  ltEl.dupList.innerHTML = '';
+  if (ltEl.btnDupCleanAll) ltEl.btnDupCleanAll.disabled = true;
+  try {
+    const data = await api('/api/library/duplicates');
+    ltState.dupGroups = Array.isArray(data.groups) ? data.groups : [];
+    ltState.dupKeepChoices.clear();
+    ltState.dupRenderLimit = 60;
+    for (const g of ltState.dupGroups) {
+      ltState.dupKeepChoices.set(g.groupKey, g.recommendedKeepId);
+    }
+    renderDuplicateGroups();
+  } catch (err) {
+    ltEl.dupSummary.textContent = err.message || 'Could not scan for duplicates.';
+  }
+}
+
+function renderDuplicateGroups() {
+  const groups = ltState.dupGroups || [];
+  const extraCount = groups.reduce((acc, g) => acc + Math.max(0, g.tracks.length - 1), 0);
+  if (ltEl.btnDupCleanAll) ltEl.btnDupCleanAll.disabled = groups.length === 0;
+
+  if (groups.length === 0) {
+    ltEl.dupSummary.textContent = 'No duplicate songs found — your library looks clean!';
+    ltEl.dupList.innerHTML = '<div class="lt-empty">No matching duplicate songs were detected across your library.</div>';
+    return;
+  }
+
+  ltEl.dupSummary.textContent = `Found ${groups.length.toLocaleString()} duplicate group${groups.length === 1 ? '' : 's'} (${extraCount.toLocaleString()} extra cop${extraCount === 1 ? 'y' : 'ies'})`;
+  const visible = groups.slice(0, ltState.dupRenderLimit);
+  let html = visible
+    .map((g) => {
+      const keepId = ltState.dupKeepChoices.get(g.groupKey) || g.recommendedKeepId;
+      const rows = g.tracks
+        .map((t) => {
+          const fmtClass = t.isYoutubeStream ? 'yt' : t.mediaType === 'video' ? 'mp4' : 'mp3';
+          const sizeStr = formatFileSizeMb(t.size);
+          const durStr = t.duration ? formatTime(t.duration) : '';
+          return `
+            <label class="lt-dup-row">
+              <input type="radio" name="dup-${escapeHtml(g.groupKey)}" value="${escapeHtml(t.id)}" data-dup-keep="${escapeHtml(g.groupKey)}" ${t.id === keepId ? 'checked' : ''} />
+              <div class="lt-dup-meta">
+                <div class="lt-dup-name">${escapeHtml(t.title)}</div>
+                <div class="lt-dup-sub">
+                  <span class="format-pill ${fmtClass}">${escapeHtml(t.format || 'MEDIA')}</span>
+                  ${t.recommended ? '<span class="lt-rec-badge">Recommended</span>' : ''}
+                  ${sizeStr ? `<span>${escapeHtml(sizeStr)}</span>` : ''}
+                  ${durStr ? `<span>&bull; ${escapeHtml(durStr)}</span>` : ''}
+                  ${t.favorite ? '<span>&bull; &#9733; Favorite</span>' : ''}
+                  ${t.hasLyrics ? '<span>&bull; Lyrics</span>' : ''}
+                  <span style="opacity:0.75">${escapeHtml(t.fileName || '')}</span>
+                </div>
+              </div>
+            </label>
+          `;
+        })
+        .join('');
+      return `
+        <div class="lt-dup-card">
+          <div class="lt-dup-head">
+            <strong>${escapeHtml(g.displayTitle)} (${g.tracks.length} copies)</strong>
+            <button class="btn btn-cyan btn-sm" type="button" data-dup-resolve="${escapeHtml(g.groupKey)}">Keep Selected &amp; Merge</button>
+          </div>
+          ${rows}
+        </div>
+      `;
+    })
+    .join('');
+
+  if (groups.length > visible.length) {
+    html += `<button class="btn btn-secondary btn-sm" type="button" id="btn-lt-dup-more" style="align-self:center">Show more (${groups.length - visible.length} remaining)</button>`;
+  }
+  ltEl.dupList.innerHTML = html;
+}
+
+async function resolveDuplicateEntries(entries) {
+  if (!entries.length) return;
+  const wantTrash = Boolean(ltEl.chkDupTrash?.checked);
+  const canDesktopTrash = Boolean(window.stageboxDesktop?.trashFiles);
+  if (wantTrash && !canDesktopTrash) {
+    const ok = await showConfirmDialog({
+      title: 'Delete duplicate files from disk?',
+      message: 'This will permanently delete the extra duplicate files from your karaoke folder. Continue?',
+      confirmText: 'Delete Files',
+      danger: true,
+    });
+    if (!ok) return;
+  }
+
+  try {
+    const res = await api('/api/library/duplicates/resolve', {
+      method: 'POST',
+      body: JSON.stringify({
+        groups: entries,
+        deleteFiles: wantTrash && !canDesktopTrash,
+      }),
+    });
+
+    let trashedCount = res.deletedFilesCount || 0;
+    if (wantTrash && canDesktopTrash && Array.isArray(res.removedPaths) && res.removedPaths.length > 0) {
+      const trashRes = await window.stageboxDesktop.trashFiles(res.removedPaths);
+      trashedCount = trashRes?.trashed || 0;
+    }
+
+    const extraMsg = wantTrash ? ` and moved ${trashedCount} file${trashedCount === 1 ? '' : 's'} to Trash` : '';
+    toast(`Removed ${res.removedCount} duplicate${res.removedCount === 1 ? '' : 's'} (playlists & queue preserved)${extraMsg}!`, 'accent');
+    await loadDuplicateGroups();
+  } catch (err) {
+    toast(err.message || 'Could not resolve duplicates', 'error');
+  }
+}
+
+async function loadTitleCleanupPreview() {
+  if (!ltEl.cleanSummary || !ltEl.cleanList) return;
+  ltEl.cleanSummary.textContent = 'Scanning titles for karaoke clutter…';
+  ltEl.cleanList.innerHTML = '';
+  if (ltEl.btnCleanApply) ltEl.btnCleanApply.disabled = true;
+  try {
+    const data = await api('/api/library/title-cleanup/preview');
+    ltState.cleanItems = Array.isArray(data.items) ? data.items : [];
+    ltState.cleanSelectedIds = new Set(ltState.cleanItems.map((it) => it.id));
+    ltState.cleanRenderLimit = 100;
+    renderTitleCleanupPreview();
+  } catch (err) {
+    ltEl.cleanSummary.textContent = err.message || 'Could not scan titles.';
+  }
+}
+
+function renderTitleCleanupPreview() {
+  const items = ltState.cleanItems || [];
+  const selectedCount = ltState.cleanSelectedIds.size;
+  if (ltEl.btnCleanApply) {
+    ltEl.btnCleanApply.disabled = selectedCount === 0;
+    ltEl.btnCleanApply.textContent =
+      selectedCount > 0 ? `Clean ${selectedCount.toLocaleString()} Title${selectedCount === 1 ? '' : 's'}` : 'Clean Selected Titles';
+  }
+  if (items.length === 0) {
+    ltEl.cleanSummary.textContent = 'All song titles are already clean!';
+    ltEl.cleanList.innerHTML = '<div class="lt-empty">No karaoke clutter like "(Karaoke Version)" or "Sing King" was found.</div>';
+    return;
+  }
+
+  ltEl.cleanSummary.textContent = `${items.length.toLocaleString()} song${items.length === 1 ? '' : 's'} can be cleaned (${selectedCount.toLocaleString()} selected)`;
+  const visible = items.slice(0, ltState.cleanRenderLimit);
+  let html = visible
+    .map((it) => {
+      const checked = ltState.cleanSelectedIds.has(it.id);
+      const oldLabel = it.oldArtist ? `${it.oldArtist} — ${it.oldTitle}` : it.oldTitle;
+      const newLabel = it.newArtist ? `${it.newArtist} — ${it.newTitle}` : it.newTitle;
+      return `
+        <label class="lt-clean-row">
+          <input type="checkbox" data-clean-id="${escapeHtml(it.id)}" ${checked ? 'checked' : ''} />
+          <div class="lt-clean-diff">
+            <div class="lt-clean-old">${escapeHtml(oldLabel)}</div>
+            <div class="lt-clean-new">${escapeHtml(newLabel)}</div>
+          </div>
+        </label>
+      `;
+    })
+    .join('');
+
+  if (items.length > visible.length) {
+    html += `<button class="btn btn-secondary btn-sm" type="button" id="btn-lt-clean-more" style="align-self:center">Show more (${items.length - visible.length} remaining)</button>`;
+  }
+  ltEl.cleanList.innerHTML = html;
+}
+
+async function loadSongbookPreviewSummary() {
+  if (!ltEl.sbStats) return;
+  const sort = ltEl.sbSort?.value || 'artist';
+  const format = ltEl.sbFormat?.value || 'all';
+  ltEl.sbStats.textContent = 'Loading library summary…';
+  try {
+    const data = await api(`/api/songbook?sort=${encodeURIComponent(sort)}&format=${encodeURIComponent(format)}`);
+    if (ltEl.sbTitle) ltEl.sbTitle.textContent = data.partyTitle || 'StageBox Karaoke Songbook';
+    ltEl.sbStats.textContent = `${data.totalTracks.toLocaleString()} songs across ${data.totalArtists.toLocaleString()} artists • ${data.sections.length} A–Z sections with Guest QR code`;
+    if (ltEl.sbQrBox) ltEl.sbQrBox.innerHTML = data.qrSvg || '';
+    if (ltEl.sbUrl) ltEl.sbUrl.textContent = data.viewUrl || '';
+  } catch (err) {
+    ltEl.sbStats.textContent = err.message || 'Could not load songbook summary.';
+  }
+}
+
+ltEl.btnOpen?.addEventListener('click', () => openLibraryToolsModal('duplicates'));
+ltEl.btnSideDup?.addEventListener('click', () => openLibraryToolsModal('duplicates'));
+ltEl.btnSideClean?.addEventListener('click', () => openLibraryToolsModal('cleanup'));
+ltEl.btnSideSongbook?.addEventListener('click', () => openLibraryToolsModal('songbook'));
+
+document.querySelectorAll('[data-lt-tab]').forEach((btn) => {
+  btn.addEventListener('click', () => switchLibraryToolsTab(btn.dataset.ltTab));
+});
+
+ltEl.btnDupScan?.addEventListener('click', loadDuplicateGroups);
+ltEl.dupList?.addEventListener('change', (e) => {
+  const radio = e.target.closest('[data-dup-keep]');
+  if (radio) {
+    ltState.dupKeepChoices.set(radio.dataset.dupKeep, radio.value);
+  }
+});
+ltEl.dupList?.addEventListener('click', (e) => {
+  if (e.target.closest('#btn-lt-dup-more')) {
+    ltState.dupRenderLimit += 60;
+    renderDuplicateGroups();
+    return;
+  }
+  const btn = e.target.closest('[data-dup-resolve]');
+  if (!btn) return;
+  const group = ltState.dupGroups.find((g) => g.groupKey === btn.dataset.dupResolve);
+  if (!group) return;
+  const keepId = ltState.dupKeepChoices.get(group.groupKey) || group.recommendedKeepId;
+  const removeIds = group.tracks.map((t) => t.id).filter((id) => id !== keepId);
+  resolveDuplicateEntries([{ keepId, removeIds }]);
+});
+ltEl.btnDupCleanAll?.addEventListener('click', async () => {
+  if (!ltState.dupGroups.length) return;
+  const extraCount = ltState.dupGroups.reduce((acc, g) => acc + Math.max(0, g.tracks.length - 1), 0);
+  const wantTrash = Boolean(ltEl.chkDupTrash?.checked);
+  const ok = await showConfirmDialog({
+    title: `Merge ${ltState.dupGroups.length} duplicate groups?`,
+    message: wantTrash
+      ? `Keeps the selected best version in each group, merges playlists & queue onto it, removes ${extraCount} extra entries, and moves duplicate files to Trash.`
+      : `Keeps the selected best version in each group, merges playlists & queue onto it, and removes ${extraCount} duplicate entries from StageBox (disk files stay untouched).`,
+    confirmText: 'Keep Best & Merge All',
+    danger: wantTrash,
+  });
+  if (!ok) return;
+  const entries = ltState.dupGroups.map((g) => {
+    const keepId = ltState.dupKeepChoices.get(g.groupKey) || g.recommendedKeepId;
+    return { keepId, removeIds: g.tracks.map((t) => t.id).filter((id) => id !== keepId) };
+  });
+  await resolveDuplicateEntries(entries);
+});
+
+ltEl.cleanList?.addEventListener('change', (e) => {
+  const chk = e.target.closest('[data-clean-id]');
+  if (!chk) return;
+  if (chk.checked) ltState.cleanSelectedIds.add(chk.dataset.cleanId);
+  else ltState.cleanSelectedIds.delete(chk.dataset.cleanId);
+  const selectedCount = ltState.cleanSelectedIds.size;
+  if (ltEl.btnCleanApply) {
+    ltEl.btnCleanApply.disabled = selectedCount === 0;
+    ltEl.btnCleanApply.textContent =
+      selectedCount > 0 ? `Clean ${selectedCount.toLocaleString()} Title${selectedCount === 1 ? '' : 's'}` : 'Clean Selected Titles';
+  }
+  if (ltEl.cleanSummary) {
+    ltEl.cleanSummary.textContent = `${ltState.cleanItems.length.toLocaleString()} song${ltState.cleanItems.length === 1 ? '' : 's'} can be cleaned (${selectedCount.toLocaleString()} selected)`;
+  }
+});
+ltEl.cleanList?.addEventListener('click', (e) => {
+  if (e.target.closest('#btn-lt-clean-more')) {
+    ltState.cleanRenderLimit += 100;
+    renderTitleCleanupPreview();
+  }
+});
+ltEl.btnCleanToggleAll?.addEventListener('click', () => {
+  if (ltState.cleanSelectedIds.size === ltState.cleanItems.length) {
+    ltState.cleanSelectedIds.clear();
+  } else {
+    ltState.cleanSelectedIds = new Set(ltState.cleanItems.map((it) => it.id));
+  }
+  renderTitleCleanupPreview();
+});
+ltEl.btnCleanApply?.addEventListener('click', async () => {
+  const ids = [...ltState.cleanSelectedIds];
+  if (!ids.length) return;
+  ltEl.btnCleanApply.disabled = true;
+  ltEl.btnCleanApply.textContent = 'Cleaning…';
+  try {
+    const res = await api('/api/library/title-cleanup/apply', {
+      method: 'POST',
+      body: JSON.stringify({ trackIds: ids }),
+    });
+    toast(`Cleaned ${res.updatedCount.toLocaleString()} song title${res.updatedCount === 1 ? '' : 's'}!`, 'accent');
+    await loadTitleCleanupPreview();
+  } catch (err) {
+    toast(err.message || 'Title cleanup failed', 'error');
+    renderTitleCleanupPreview();
+  }
+});
+
+ltEl.sbSort?.addEventListener('change', loadSongbookPreviewSummary);
+ltEl.sbFormat?.addEventListener('change', loadSongbookPreviewSummary);
+ltEl.btnPreviewSb?.addEventListener('click', () => {
+  const sort = ltEl.sbSort?.value || 'artist';
+  const format = ltEl.sbFormat?.value || 'all';
+  window.open(`/songbook?sort=${encodeURIComponent(sort)}&format=${encodeURIComponent(format)}`, '_blank');
+});
+ltEl.btnExportPdf?.addEventListener('click', async () => {
+  const sort = ltEl.sbSort?.value || 'artist';
+  const format = ltEl.sbFormat?.value || 'all';
+  if (window.stageboxDesktop?.exportSongbookPdf) {
+    const prev = ltEl.btnExportPdf.textContent;
+    ltEl.btnExportPdf.disabled = true;
+    ltEl.btnExportPdf.textContent = 'Generating PDF…';
+    try {
+      const res = await window.stageboxDesktop.exportSongbookPdf({ sort, format });
+      if (res?.ok) {
+        toast('Saved Printable Songbook PDF!', 'accent');
+      } else if (!res?.canceled) {
+        toast(res?.error || 'Could not generate PDF', 'error');
+      }
+    } catch (err) {
+      toast(err.message || 'PDF export failed', 'error');
+    } finally {
+      ltEl.btnExportPdf.disabled = false;
+      ltEl.btnExportPdf.textContent = prev;
+    }
+  } else {
+    window.open(`/songbook?sort=${encodeURIComponent(sort)}&format=${encodeURIComponent(format)}`, '_blank');
+  }
+});
+
 init();

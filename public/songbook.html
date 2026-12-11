@@ -1,0 +1,414 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>StageBox Karaoke — Printable Songbook</title>
+    <style>
+      :root {
+        --ink: #111827;
+        --muted: #4b5563;
+        --border: #e5e7eb;
+        --accent: #e11d48;
+        --accent-soft: #fff1f2;
+        --teal: #0f766e;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+        color: var(--ink);
+        background: #f3f4f6;
+        line-height: 1.35;
+      }
+      .toolbar {
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        background: #0f172a;
+        color: #f8fafc;
+        padding: 12px 20px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        box-shadow: 0 2px 12px rgba(0, 0, 0, 0.2);
+      }
+      .toolbar-group {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .toolbar select,
+      .toolbar button {
+        font-family: inherit;
+        font-size: 13px;
+        font-weight: 600;
+        border-radius: 8px;
+        padding: 7px 12px;
+        cursor: pointer;
+      }
+      .toolbar select {
+        background: #1e293b;
+        color: #f8fafc;
+        border: 1px solid #334155;
+      }
+      .btn-print {
+        background: #e11d48;
+        color: #fff;
+        border: none;
+      }
+      .btn-print:hover {
+        background: #be123c;
+      }
+      .btn-secondary {
+        background: #1e293b;
+        color: #e2e8f0;
+        border: 1px solid #334155;
+      }
+      .sheet {
+        max-width: 960px;
+        margin: 22px auto 40px;
+        background: #fff;
+        padding: 32px 36px;
+        border-radius: 14px;
+        box-shadow: 0 8px 30px rgba(15, 23, 42, 0.08);
+      }
+      .cover-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 24px;
+        padding-bottom: 20px;
+        border-bottom: 2px solid var(--ink);
+        margin-bottom: 18px;
+      }
+      .cover-title-block h1 {
+        margin: 0;
+        font-size: 28px;
+        letter-spacing: -0.02em;
+      }
+      .cover-subtitle {
+        margin: 6px 0 0;
+        font-size: 13.5px;
+        color: var(--muted);
+      }
+      .cover-stats {
+        margin-top: 10px;
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .stat-pill {
+        display: inline-block;
+        padding: 3px 10px;
+        border-radius: 99px;
+        font-size: 11.5px;
+        font-weight: 700;
+        background: var(--accent-soft);
+        color: var(--accent);
+        border: 1px solid #fecdd3;
+      }
+      .qr-card {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 10px 14px;
+        border-radius: 12px;
+        border: 1.5px solid var(--border);
+        background: #f9fafb;
+        flex-shrink: 0;
+      }
+      .qr-box {
+        width: 88px;
+        height: 88px;
+        background: #fff;
+        padding: 4px;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+        flex-shrink: 0;
+      }
+      .qr-box svg {
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+      .qr-meta {
+        max-width: 195px;
+      }
+      .qr-meta strong {
+        display: block;
+        font-size: 13px;
+        color: var(--ink);
+      }
+      .qr-meta span {
+        display: block;
+        font-size: 11px;
+        color: var(--muted);
+        margin-top: 2px;
+      }
+      .qr-meta code {
+        display: inline-block;
+        margin-top: 4px;
+        font-size: 10px;
+        color: var(--teal);
+        word-break: break-all;
+      }
+      .alpha-jump {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        margin-bottom: 16px;
+      }
+      .alpha-jump a {
+        text-decoration: none;
+        font-size: 11px;
+        font-weight: 700;
+        color: var(--muted);
+        padding: 3px 7px;
+        border-radius: 6px;
+        background: #f3f4f6;
+      }
+      .alpha-jump a:hover {
+        background: var(--accent-soft);
+        color: var(--accent);
+      }
+      .songbook-columns {
+        column-count: 2;
+        column-gap: 28px;
+        column-rule: 1px solid #f1f5f9;
+      }
+      .letter-section {
+        margin-bottom: 14px;
+      }
+      .letter-heading {
+        font-size: 15px;
+        font-weight: 800;
+        color: var(--accent);
+        border-bottom: 1.5px solid #fecdd3;
+        padding-bottom: 2px;
+        margin: 0 0 6px;
+        break-after: avoid;
+        page-break-after: avoid;
+      }
+      .song-row {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 3px 0;
+        border-bottom: 1px dotted #e5e7eb;
+        font-size: 11.5px;
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+      .song-main {
+        min-width: 0;
+        flex: 1;
+      }
+      .song-primary {
+        font-weight: 700;
+        color: var(--ink);
+      }
+      .song-secondary {
+        color: var(--muted);
+      }
+      .song-fmt {
+        font-size: 9.5px;
+        font-weight: 700;
+        color: var(--muted);
+        border: 1px solid #d1d5db;
+        border-radius: 4px;
+        padding: 0 4px;
+        flex-shrink: 0;
+      }
+      .empty-state {
+        text-align: center;
+        padding: 48px 16px;
+        color: var(--muted);
+      }
+      @media (max-width: 680px) {
+        .songbook-columns {
+          column-count: 1;
+        }
+        .cover-header {
+          flex-direction: column;
+          align-items: flex-start;
+        }
+      }
+      @media print {
+        body {
+          background: #fff;
+        }
+        .toolbar,
+        .alpha-jump {
+          display: none !important;
+        }
+        .sheet {
+          max-width: none;
+          margin: 0;
+          padding: 0;
+          border-radius: 0;
+          box-shadow: none;
+        }
+        .songbook-columns {
+          column-count: 2;
+          column-gap: 22px;
+        }
+        @page {
+          size: A4 portrait;
+          margin: 12mm;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="sb-toolbar" class="toolbar">
+      <div class="toolbar-group">
+        <strong>StageBox Printable Songbook</strong>
+        <select id="sb-sort" aria-label="Sort songbook">
+          <option value="artist">Sorted A–Z by Artist</option>
+          <option value="title">Sorted A–Z by Song Title</option>
+        </select>
+        <select id="sb-format" aria-label="Filter format">
+          <option value="all">All Songs (MP4 + MP3)</option>
+          <option value="video">MP4 Videos Only</option>
+          <option value="audio">MP3 Audio Only</option>
+        </select>
+      </div>
+      <div class="toolbar-group">
+        <button id="btn-sb-print" class="btn-print" type="button">Print / Save as PDF</button>
+        <button id="btn-sb-close" class="btn-secondary" type="button">Close</button>
+      </div>
+    </div>
+
+    <main class="sheet">
+      <header class="cover-header">
+        <div class="cover-title-block">
+          <h1 id="sb-title">StageBox Karaoke Songbook</h1>
+          <p id="sb-subtitle" class="cover-subtitle">Loading your karaoke library…</p>
+          <div id="sb-stats" class="cover-stats"></div>
+        </div>
+        <div id="sb-qr-card" class="qr-card" style="display: none">
+          <div id="sb-qr-box" class="qr-box"></div>
+          <div class="qr-meta">
+            <strong>Scan to Browse &amp; Request</strong>
+            <span>Search songs &amp; send requests on the same Wi-Fi</span>
+            <code id="sb-qr-url"></code>
+          </div>
+        </div>
+      </header>
+
+      <nav id="sb-alpha" class="alpha-jump" aria-label="Jump to letter"></nav>
+      <div id="sb-content" class="songbook-columns"></div>
+    </main>
+
+    <script>
+      const params = new URLSearchParams(window.location.search);
+      const sortEl = document.getElementById('sb-sort');
+      const fmtEl = document.getElementById('sb-format');
+      const toolbarEl = document.getElementById('sb-toolbar');
+
+      if (params.get('sort') === 'title') sortEl.value = 'title';
+      if (['video', 'audio', 'all'].includes(params.get('format'))) fmtEl.value = params.get('format');
+      if (params.get('print') === '1') {
+        toolbarEl.style.display = 'none';
+      }
+
+      function esc(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      async function loadSongbook() {
+        const sort = sortEl.value;
+        const format = fmtEl.value;
+        const contentEl = document.getElementById('sb-content');
+        contentEl.innerHTML = '<div class="empty-state">Building songbook…</div>';
+        try {
+          const res = await fetch(`/api/songbook?sort=${encodeURIComponent(sort)}&format=${encodeURIComponent(format)}`);
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'Could not load songbook');
+
+          document.getElementById('sb-title').textContent = data.partyTitle || 'StageBox Karaoke Songbook';
+          document.getElementById('sb-subtitle').textContent =
+            sort === 'artist'
+              ? 'Sorted A–Z by Artist • Pick a song or scan the QR code to request from your phone'
+              : 'Sorted A–Z by Song Title • Pick a song or scan the QR code to request from your phone';
+
+          const dateLabel = new Date(data.generatedAt || Date.now()).toLocaleDateString();
+          document.getElementById('sb-stats').innerHTML =
+            `<span class="stat-pill">${data.totalTracks.toLocaleString()} Songs</span>` +
+            `<span class="stat-pill">${data.totalArtists.toLocaleString()} Artists</span>` +
+            `<span class="stat-pill">Updated ${esc(dateLabel)}</span>`;
+
+          const qrCard = document.getElementById('sb-qr-card');
+          if (data.qrSvg) {
+            document.getElementById('sb-qr-box').innerHTML = data.qrSvg;
+            document.getElementById('sb-qr-url').textContent = data.viewUrl || '';
+            qrCard.style.display = 'flex';
+          } else {
+            qrCard.style.display = 'none';
+          }
+
+          const alphaEl = document.getElementById('sb-alpha');
+          if (!data.sections || !data.sections.length) {
+            alphaEl.innerHTML = '';
+            contentEl.innerHTML = '<div class="empty-state">No songs found in your library yet.</div>';
+            window.__songbookReady = true;
+            return;
+          }
+
+          alphaEl.innerHTML = data.sections
+            .map((sec) => `<a href="#letter-${esc(sec.letter)}">${esc(sec.letter)}</a>`)
+            .join('');
+
+          contentEl.innerHTML = data.sections
+            .map((sec) => {
+              const rows = sec.items
+                .map((item) => {
+                  const primary = sort === 'title' ? item.title : item.artist;
+                  const secondary = sort === 'title' ? item.artist : item.title;
+                  return `
+                    <div class="song-row">
+                      <div class="song-main">
+                        <span class="song-primary">${esc(primary)}</span>
+                        <span class="song-secondary"> &mdash; ${esc(secondary)}</span>
+                      </div>
+                      <span class="song-fmt">${esc(item.format)}</span>
+                    </div>
+                  `;
+                })
+                .join('');
+              return `
+                <section class="letter-section" id="letter-${esc(sec.letter)}">
+                  <h2 class="letter-heading">${esc(sec.letter)} (${sec.items.length})</h2>
+                  ${rows}
+                </section>
+              `;
+            })
+            .join('');
+
+          window.__songbookReady = true;
+        } catch (err) {
+          contentEl.innerHTML = `<div class="empty-state">Error: ${esc(err.message)}</div>`;
+          window.__songbookReady = true;
+        }
+      }
+
+      sortEl.addEventListener('change', loadSongbook);
+      fmtEl.addEventListener('change', loadSongbook);
+      document.getElementById('btn-sb-print').addEventListener('click', () => window.print());
+      document.getElementById('btn-sb-close').addEventListener('click', () => window.close());
+
+      loadSongbook();
+    </script>
+  </body>
+</html>

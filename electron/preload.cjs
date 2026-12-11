@@ -13,6 +13,8 @@ contextBridge.exposeInMainWorld('stageboxDesktop', {
   openDisplaySettings: () => ipcRenderer.invoke('desktop:open-display-settings'),
   openDataFolder: () => ipcRenderer.invoke('desktop:open-data-folder'),
   openKaraokeFolder: () => ipcRenderer.invoke('desktop:open-karaoke-folder'),
+  exportSongbookPdf: (opts) => ipcRenderer.invoke('desktop:export-songbook-pdf', opts),
+  trashFiles: (filePaths) => ipcRenderer.invoke('desktop:trash-files', filePaths),
   youtubeSignIn: () => ipcRenderer.invoke('desktop:youtube-signin'),
   youtubeSignOut: () => ipcRenderer.invoke('desktop:youtube-signout'),
   updateTrayPlayback: (snapshot) => ipcRenderer.send('desktop:tray-playback', snapshot),

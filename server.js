@@ -21,6 +21,11 @@ import { FolderWatcher } from './lib/watcher.js';
 import { analyzeTrackLoudness } from './lib/loudness.js';
 import { ensureVideoThumbnail } from './lib/thumbnails.js';
 import { lookupLyricsFromLrclib } from './lib/lyrics-lookup.js';
+import {
+  findDuplicateGroups,
+  previewTitleCleanup,
+  buildSongbookData,
+} from './lib/library-tools.js';
 
 const execFileAsync = promisify(execFile);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1367,6 +1372,126 @@ export async function createKaraokeServer({
         return sendJson(res, 200, { ok: true, requests: store.state.requests });
       }
 
+      // --- LIBRARY TOOLS: DUPLICATE FINDER, TITLE CLEANUP & PRINTABLE SONGBOOK ---
+      if (pathname === '/api/library/duplicates' && req.method === 'GET') {
+        if (!localClient) return sendJson(res, 403, { error: 'Duplicate finder is host-only' });
+        const groups = findDuplicateGroups(Object.values(store.state.tracks));
+        const extraTrackCount = groups.reduce((acc, g) => acc + Math.max(0, g.tracks.length - 1), 0);
+        return sendJson(res, 200, {
+          ok: true,
+          groupCount: groups.length,
+          extraTrackCount,
+          groups,
+        });
+      }
+
+      if (pathname === '/api/library/duplicates/resolve' && req.method === 'POST') {
+        if (!localClient) return sendJson(res, 403, { error: 'Duplicate cleanup is host-only' });
+        const body = await readJsonBody(req);
+        const batch = Array.isArray(body.groups)
+          ? body.groups
+          : body.keepId
+            ? [{ keepId: body.keepId, removeIds: body.removeIds || [] }]
+            : [];
+        if (batch.length === 0) {
+          return sendJson(res, 400, { error: 'Provide at least one duplicate group to resolve.' });
+        }
+
+        const removedTracks = [];
+        for (const entry of batch) {
+          const resDup = store.resolveDuplicateGroup({
+            keepId: String(entry.keepId || ''),
+            removeIds: Array.isArray(entry.removeIds) ? entry.removeIds : [],
+          });
+          if (resDup.removedTracks?.length) {
+            removedTracks.push(...resDup.removedTracks);
+          }
+        }
+
+        let deletedFilesCount = 0;
+        const removedPaths = [];
+        const remainingPaths = new Set(
+          Object.values(store.state.tracks)
+            .map((t) => (t.path ? path.resolve(t.path) : ''))
+            .filter(Boolean)
+        );
+        const linkedFolderRoots = store.state.folders.map((f) => path.resolve(f.path));
+
+        for (const rem of removedTracks) {
+          if (!rem.path) continue;
+          const resolvedPath = path.resolve(rem.path);
+          if (remainingPaths.has(resolvedPath)) continue;
+          const insideLinked = linkedFolderRoots.some(
+            (root) => resolvedPath === root || resolvedPath.startsWith(`${root}${path.sep}`)
+          );
+          if (!insideLinked) continue;
+          removedPaths.push(resolvedPath);
+          if (body.deleteFiles === true) {
+            try {
+              await fsp.unlink(resolvedPath);
+              deletedFilesCount += 1;
+            } catch {
+              // File may already be in Trash or moved
+            }
+          }
+        }
+
+        await store.save();
+        broadcastState();
+        return sendJson(res, 200, {
+          ok: true,
+          removedCount: removedTracks.length,
+          deletedFilesCount,
+          removedPaths,
+        });
+      }
+
+      if (pathname === '/api/library/title-cleanup/preview' && req.method === 'GET') {
+        if (!localClient) return sendJson(res, 403, { error: 'Title cleanup is host-only' });
+        const items = previewTitleCleanup(Object.values(store.state.tracks));
+        return sendJson(res, 200, { ok: true, total: items.length, items });
+      }
+
+      if (pathname === '/api/library/title-cleanup/apply' && req.method === 'POST') {
+        if (!localClient) return sendJson(res, 403, { error: 'Title cleanup is host-only' });
+        const body = await readJsonBody(req);
+        const preview = previewTitleCleanup(Object.values(store.state.tracks));
+        const selectedIds = Array.isArray(body.trackIds) ? new Set(body.trackIds.map(String)) : null;
+        const updates = preview
+          .filter((item) => !selectedIds || selectedIds.has(item.id))
+          .map((item) => ({ id: item.id, title: item.newTitle, artist: item.newArtist }));
+        const { updatedCount } = store.applyTitleCleanups(updates);
+        if (updatedCount > 0) {
+          await store.save();
+          broadcastState();
+        }
+        return sendJson(res, 200, { ok: true, updatedCount });
+      }
+
+      if (pathname === '/api/songbook' && req.method === 'GET') {
+        const sort = url.searchParams.get('sort') || 'artist';
+        const format = url.searchParams.get('format') || 'all';
+        const addr = server.address();
+        const port = typeof addr === 'object' && addr ? addr.port : Number(process.env.PORT) || 3456;
+        const ips = getLocalLanIps();
+        const primaryIp = ips[0] || '127.0.0.1';
+        const viewUrl = `http://${primaryIp}:${port}/remote?view=1`;
+        let qrSvg = '';
+        try {
+          qrSvg = generateQrSvg(viewUrl);
+        } catch {
+          // ignore QR errors
+        }
+        const songbook = buildSongbookData(Object.values(store.state.tracks), {
+          sort,
+          format,
+          partyTitle: store.state.settings.partyTitle || '',
+          viewUrl,
+          qrSvg,
+        });
+        return sendJson(res, 200, { ok: true, ...songbook });
+      }
+
       // --- PER-SONG AUDIO SETTINGS (KEY, TEMPO, VOCAL CUT) ---
       const audioPrefsMatch = pathname.match(/^\/api\/tracks\/([a-zA-Z0-9_-]+)\/audio-prefs$/);
       if (audioPrefsMatch && req.method === 'PUT') {
@@ -1395,9 +1520,11 @@ export async function createKaraokeServer({
           }
           if (typeof body.title === 'string' && store.state.tracks[trackId]) {
             store.state.tracks[trackId].title = body.title.trim().slice(0, 200);
+            store.state.tracks[trackId].titleEdited = true;
           }
           if (typeof body.artist === 'string' && store.state.tracks[trackId]) {
             store.state.tracks[trackId].artist = body.artist.trim().slice(0, 120);
+            store.state.tracks[trackId].titleEdited = true;
           }
           if (typeof body.favorite === 'boolean' && store.state.tracks[trackId]) {
             store.state.tracks[trackId].favorite = body.favorite;
@@ -1892,6 +2019,7 @@ export async function createKaraokeServer({
         if (pathname === '/') cleanRel = 'index.html';
         else if (pathname === '/remote' || pathname === '/remote/') cleanRel = 'remote.html';
         else if (pathname === '/tv' || pathname === '/stage') cleanRel = 'stage.html';
+        else if (pathname === '/songbook' || pathname === '/songbook/') cleanRel = 'songbook.html';
         else cleanRel = pathname.replace(/^\/+/, '');
 
         const fullPath = path.resolve(PUBLIC_DIR, cleanRel);

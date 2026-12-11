@@ -1,6 +1,6 @@
 # Future signed releases
 
-The v1.8.0 local build is unsigned, like the current public manual download. When v1.8.0 is published, the app will check for new versions but send users to the download page to install them. Do not add signing secrets to the current workflow and assume that this release will become signed: the build and update configuration must also be changed. Keep future certificates and passwords in **GitHub → Settings → Secrets and variables → Actions**; never put them in the repo or chat.
+The v1.9.0 local build is unsigned, like the current public manual download. When v1.9.0 is published, the app will check for new versions but send users to the download page to install them. Do not add signing secrets to the current workflow and assume that this release will become signed: the build and update configuration must also be changed. Keep future certificates and passwords in **GitHub → Settings → Secrets and variables → Actions**; never put them in the repo or chat.
 
 ## Mac
 
@@ -20,7 +20,7 @@ The v1.8.0 local build is unsigned, like the current public manual download. Whe
 
 1. Update `package.json` version, `public/release-notes.json`, and `RELEASE_NOTES.md` together.
 2. Push the source and wait for the Mac and Windows test jobs to pass.
-3. Create and push the matching tag, for example `v1.8.0`. The release workflow refuses a tag that does not match the app version.
+3. Create and push the matching tag, for example `v1.9.0`. The release workflow refuses a tag that does not match the app version.
 4. After both builds complete, the workflow publishes the DMG and Setup EXE to a GitHub Release. Verify that both files download and that their displayed version is correct.
 5. Update the Windows and Mac buttons at `apps.consolish.com/stagebox.html` to the new release files.
 

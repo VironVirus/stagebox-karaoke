@@ -495,6 +495,19 @@
               </div>
               <div id="folders-bar" class="folders-bar sidebar-folders-bar is-hidden"></div>
             </div>
+
+            <div class="sidebar-section">
+              <div class="sidebar-label"><span>Library Tools</span></div>
+              <button class="sidebar-item" id="btn-sidebar-duplicates" type="button">
+                <span class="sidebar-item-text">🔍 Duplicate Finder</span>
+              </button>
+              <button class="sidebar-item" id="btn-sidebar-cleanup" type="button">
+                <span class="sidebar-item-text">✨ Clean Titles</span>
+              </button>
+              <button class="sidebar-item" id="btn-sidebar-songbook" type="button">
+                <span class="sidebar-item-text">📖 Songbook PDF</span>
+              </button>
+            </div>
           </nav>
 
           <!-- Main Full-Width Song List / Playlist Editor / Live YouTube Search -->
@@ -528,6 +541,7 @@
 
                 <div style="display: flex; gap: 6px; margin-left: auto; flex-shrink: 0">
                   <span id="library-count-status" class="browser-count-pill">0 songs</span>
+                  <button id="btn-open-library-tools" class="btn btn-secondary btn-sm" type="button" title="Duplicate Finder, Title Cleanup, and Printable Songbook PDF">Tools</button>
                   <button id="btn-rescan-folders" class="btn btn-secondary btn-sm" type="button" title="Rescan linked local folders">Rescan</button>
                   <button id="btn-queue-all" class="btn btn-cyan btn-sm" type="button" title="Add visible songs to queue">+ Queue All</button>
                 </div>
@@ -1519,6 +1533,97 @@
           <p id="show-check-device-result" class="update-help" role="status"></p>
         </div>
         <div class="modal-footer"><button class="btn btn-primary" type="button" data-close-modal="modal-show-check">Done</button></div>
+      </div>
+    </div>
+
+    <!-- Modal: Library Tools (Duplicate Finder, Title Cleanup, Printable Songbook PDF) -->
+    <div id="modal-library-tools" class="modal-backdrop">
+      <div class="modal-card" style="width: min(820px, 96vw)">
+        <div class="modal-header">
+          <h3>Library Tools</h3>
+          <button class="btn btn-ghost btn-icon" type="button" data-close-modal="modal-library-tools">&times;</button>
+        </div>
+        <div class="settings-tabs" role="tablist">
+          <button class="settings-tab active" data-lt-tab="duplicates" type="button">Duplicate Finder</button>
+          <button class="settings-tab" data-lt-tab="cleanup" type="button">Title Cleanup</button>
+          <button class="settings-tab" data-lt-tab="songbook" type="button">Printable Songbook PDF</button>
+        </div>
+        <div class="modal-body" style="max-height: 70vh; overflow-y: auto">
+          <!-- Tab 1: Duplicate Finder -->
+          <div id="lt-pane-duplicates" class="settings-pane active">
+            <div class="lt-toolbar">
+              <div id="lt-dup-summary" class="lt-summary">Scanning library for duplicates…</div>
+              <div class="lt-actions">
+                <button id="btn-lt-dup-scan" class="btn btn-secondary btn-sm" type="button">Rescan</button>
+                <button id="btn-lt-dup-clean-all" class="btn btn-primary btn-sm" type="button" disabled>Keep Best &amp; Merge All</button>
+              </div>
+            </div>
+            <label class="toggle-row" style="padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,0.03); border: 1px solid var(--border)">
+              <div>
+                <strong>Also move removed duplicate files to Trash</strong>
+                <span>Off by default: removes duplicates from StageBox and merges playlists/queue onto the kept song without touching files on disk</span>
+              </div>
+              <input id="chk-lt-dup-trash" type="checkbox" />
+            </label>
+            <div id="lt-dup-list" class="lt-list"></div>
+          </div>
+
+          <!-- Tab 2: Title Cleanup -->
+          <div id="lt-pane-cleanup" class="settings-pane">
+            <div class="lt-toolbar">
+              <div id="lt-clean-summary" class="lt-summary">Checking song titles for clutter…</div>
+              <div class="lt-actions">
+                <button id="btn-lt-clean-toggle-all" class="btn btn-secondary btn-sm" type="button">Toggle All</button>
+                <button id="btn-lt-clean-apply" class="btn btn-primary btn-sm" type="button" disabled>Clean Selected Titles</button>
+              </div>
+            </div>
+            <p style="margin: 0; font-size: 12px; color: var(--text-secondary)">
+              Removes clutter like <code>(Karaoke Version)</code>, <code>Sing King</code>, <code>(Official Video)</code>, and trailing YouTube IDs while keeping musical tags like <code>(Acoustic)</code> or <code>(Male Key)</code>. Your actual files on disk are never renamed.
+            </p>
+            <div id="lt-clean-list" class="lt-list"></div>
+          </div>
+
+          <!-- Tab 3: Printable Songbook PDF -->
+          <div id="lt-pane-songbook" class="settings-pane">
+            <div class="settings-box">
+              <div class="lt-songbook-controls">
+                <label>
+                  <span>Sort Order</span>
+                  <select id="lt-sb-sort" class="select-pill" style="height: 34px">
+                    <option value="artist" selected>A – Z by Artist (Recommended)</option>
+                    <option value="title">A – Z by Song Title</option>
+                  </select>
+                </label>
+                <label>
+                  <span>Include Formats</span>
+                  <select id="lt-sb-format" class="select-pill" style="height: 34px">
+                    <option value="all" selected>All Songs (MP4 + MP3)</option>
+                    <option value="video">MP4 Videos Only</option>
+                    <option value="audio">MP3 Audio Only</option>
+                  </select>
+                </label>
+              </div>
+              <div id="lt-sb-preview-card" class="lt-songbook-preview">
+                <div id="lt-sb-qr-box" class="lt-sb-qr-box"></div>
+                <div class="lt-sb-meta">
+                  <strong id="lt-sb-title">StageBox Karaoke Songbook</strong>
+                  <p id="lt-sb-stats">Loading library summary…</p>
+                  <code id="lt-sb-url"></code>
+                </div>
+              </div>
+              <div class="lt-actions" style="justify-content: flex-start; margin-top: 6px">
+                <button id="btn-export-songbook-pdf" class="btn btn-primary" type="button">Save Songbook PDF…</button>
+                <button id="btn-preview-songbook" class="btn btn-cyan" type="button">Open Printable Preview</button>
+              </div>
+              <p style="margin: 4px 0 0; font-size: 12px; color: var(--text-secondary)">
+                Tip: Run <strong>Title Cleanup</strong> first so your printed songbook reads cleanly from A to Z!
+              </p>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-primary" type="button" style="margin-left: auto" data-close-modal="modal-library-tools">Done</button>
+        </div>
       </div>
     </div>
 
