@@ -25,6 +25,7 @@ import {
   findDuplicateGroups,
   previewTitleCleanup,
   buildSongbookData,
+  songMatchKey,
 } from './lib/library-tools.js';
 
 const execFileAsync = promisify(execFile);
@@ -987,6 +988,38 @@ export async function createKaraokeServer({
         if (!localClient) return sendJson(res, 403, { error: 'Playlist and channel downloads are available on the host computer only.' });
         try {
           const collection = await downloader.inspectCollection(url.searchParams.get('url'), url.searchParams.get('chunk') || 1);
+          const savedIds = new Set();
+          const savedKeys = new Set();
+          const savedFileNames = await fsp.readdir(downloader.batchTargetDir).catch(() => []);
+          for (const name of savedFileNames) {
+            const match = name.match(/\[([A-Za-z0-9_-]{6,20})\]\.mp4$/i);
+            if (match) {
+              savedIds.add(match[1]);
+              const key = songMatchKey({ title: path.parse(name).name });
+              if (key) savedKeys.add(key);
+            }
+          }
+          const libraryKeys = new Map();
+          for (const track of Object.values(store.state.tracks)) {
+            if (track.available === false || track.isYoutubeStream) continue;
+            const id = track.youtubeId || String(track.fileName || '').match(/\[([A-Za-z0-9_-]{6,20})\]/)?.[1];
+            if (id) savedIds.add(id);
+            const key = songMatchKey(track);
+            if (key && !libraryKeys.has(key)) libraryKeys.set(key, track.title);
+          }
+          const queuedIds = new Set(downloader.batches.flatMap((batch) => batch.items
+            .filter((item) => item.status === 'pending' || item.status === 'downloading')
+            .map((item) => item.id)));
+          const queuedKeys = new Set(downloader.batches.flatMap((batch) => batch.items
+            .filter((item) => item.status === 'pending' || item.status === 'downloading')
+            .map((item) => songMatchKey({ title: item.title })).filter(Boolean)));
+          collection.videos = collection.videos.map((video) => {
+            const songKey = songMatchKey({ title: video.title });
+            const existingMatch = savedIds.has(video.id) || (songKey && savedKeys.has(songKey)) ? { type: 'saved' }
+              : queuedIds.has(video.id) || (songKey && queuedKeys.has(songKey)) ? { type: 'queued' }
+                : songKey && libraryKeys.has(songKey) ? { type: 'library', title: libraryKeys.get(songKey) } : null;
+            return { ...video, songKey, existingMatch };
+          });
           return sendJson(res, 200, { ok: true, collection });
         } catch (err) {
           return sendJson(res, 400, { error: err.message || 'Could not load this playlist or channel.' });

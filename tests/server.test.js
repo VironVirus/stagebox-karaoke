@@ -27,6 +27,7 @@ import {
   previewTitleCleanup,
   findDuplicateGroups,
   buildSongbookData,
+  songMatchKey,
 } from '../lib/library-tools.js';
 
 /** Builds a minimal valid ID3v2.3 header with TIT2, TPE1, USLT, and APIC frames */
@@ -904,6 +905,10 @@ exit 0
     assert.equal(recovered.failed, 0);
     const files = await fs.readdir(desktopDir);
     for (const id of ids) assert.ok(files.includes(`Batch Song [${id}].mp4`));
+    const reviewedAfterDownload = await fetch(`${baseUrl}/api/youtube/collection?url=${encodeURIComponent('https://www.youtube.com/playlist?list=PLabcdefghijk')}`).then((r) => r.json());
+    assert.equal(reviewedAfterDownload.collection.videos[0].existingMatch.type, 'saved');
+    assert.equal(reviewedAfterDownload.collection.videos[1].existingMatch.type, 'saved');
+    assert.equal(reviewedAfterDownload.collection.videos[0].songKey, songMatchKey({ title: 'First Song' }));
     const appState = await fetch(`${baseUrl}/api/state`).then((r) => r.json());
     assert.ok(appState.tracks.some((track) => track.title.includes('Batch Song')));
     assert.ok(!appState.queue.some((item) => ids.some((id) => item.trackId.includes(id))));

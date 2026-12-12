@@ -2398,8 +2398,11 @@ kbd {
 .yt-collection-video { display: flex; align-items: center; gap: 9px; padding: 9px 10px; border-bottom: 1px solid var(--border); cursor: pointer; font-size: 12.5px; }
 .yt-collection-video:last-child { border-bottom: 0; }
 .yt-collection-video:hover { background: rgba(255,255,255,.05); }
+.yt-collection-video.is-possible-duplicate { background: rgba(255, 188, 69, .06); }
 .yt-collection-video input, .yt-rights input { flex: 0 0 auto; accent-color: var(--accent-cyan); }
 .yt-collection-video span { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.yt-duplicate-badge { display: inline-block; margin-left: 8px; padding: 2px 6px; border-radius: 5px; background: rgba(255, 188, 69, .17); color: #ffd18a; font-size: 10px; font-style: normal; font-weight: 700; white-space: nowrap; }
+.yt-duplicate-summary { margin: 0; color: var(--text-secondary); font-size: 12px; line-height: 1.5; }
 .yt-collection-video small { color: var(--text-muted); white-space: nowrap; }
 .yt-rights { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--text-secondary); }
 .yt-batch-card { padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: rgba(0,0,0,.2); }

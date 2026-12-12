@@ -2,9 +2,9 @@
 
 A **100% local, zero-subscription desktop karaoke app** for **macOS** and **Windows** — no web browser required to run. Play your downloaded **MP4** and **MP3** files in a continuous queue, send a **spoiler-free stage** straight to your **HDMI TV**, organize **Playlists**, and control everything from your phone or tablet over Wi-Fi.
 
-**Download v1.2.0 (free):** [Windows 10/11](https://github.com/VironVirus/stagebox-karaoke/releases/download/v1.2.0/StageBox.Karaoke.Setup.1.2.0.exe) · [MacBook or Mac desktop](https://github.com/VironVirus/stagebox-karaoke/releases/download/v1.2.0/StageBox.Karaoke-1.2.0-universal.dmg)
+**Download v1.11.0 (free):** [Windows 10/11](https://github.com/VironVirus/stagebox-karaoke/releases/download/v1.11.0/StageBox.Karaoke.Setup.1.11.0.exe) · [MacBook or Mac desktop](https://github.com/VironVirus/stagebox-karaoke/releases/download/v1.11.0/StageBox.Karaoke-1.11.0-universal.dmg)
 
-Version 1.5.1 is built locally but has not yet been published on the download page. Its YouTube window can optionally use a browser already signed in to YouTube for downloads on the host computer; StageBox does not save browser cookies and the option is off by default. If macOS blocks the selected browser's sign-in, StageBox retries once without it and turns that option off for the session. A YouTube bot check pauses an import instead of failing every remaining video. Clear finished results or remove individual old import histories without deleting saved files. Playlist/channel paging, queued groups, quality options, and failed-video retries remain available. Download only videos you are permitted to use.
+YouTube playlist and channel previews flag likely duplicate songs before download, including repeated titles under different video IDs, already-saved videos, songs in the library, and videos in a download queue. **Remove duplicates** takes flagged songs out of the selection without deleting any files. Download only videos you are permitted to use.
 
 ## Desktop Installers (`dist/`)
 
@@ -12,16 +12,16 @@ Version 1.5.1 is built locally but has not yet been published on the download pa
 
 The `website-download/` folder contains a Hostinger page with a recommended download button for the visitor's computer and separate Windows and Mac choices. Downloads are open and free; no password, payment, or GitHub token is required. The buttons link to public release files. See [`website-download/HOSTINGER_SETUP.md`](website-download/HOSTINGER_SETUP.md) before publishing it.
 
-Version 1.2.0 adds a pre-show check, missing-file recovery, a simpler DJ screen, protected phone controls, and clearer installation help. The app opens the download page when a newer version is available; it does not silently download or install updates. Future signing requirements are in [`SIGNING_AND_RELEASES.md`](SIGNING_AND_RELEASES.md).
+The app opens the download page when a newer version is available; it does not silently download or install updates. Future signing requirements are in [`SIGNING_AND_RELEASES.md`](SIGNING_AND_RELEASES.md).
 
-The public v1.2.0 release contains these installers:
+The v1.11.0 release contains these installers:
 
 - **macOS (Apple Silicon and Intel):**
-  - `StageBox.Karaoke-1.2.0-universal.dmg` — Double-click and drag **StageBox Karaoke** into **Applications**.
+  - `StageBox.Karaoke-1.11.0-universal.dmg` — Double-click and drag **StageBox Karaoke** into **Applications**.
 - **Windows (64-bit):**
-  - `StageBox.Karaoke.Setup.1.2.0.exe` — Open the Setup file and follow the steps.
+  - `StageBox.Karaoke.Setup.1.11.0.exe` — Open the Setup file and follow the steps.
 
-> **Note for macOS Gatekeeper / Windows SmartScreen:** The v1.2.0 installers are unsigned, so first-time opening may require an OS confirmation. Only open files downloaded from the official release page. The app keeps its songs and playlists in the user data folder, outside the installer.
+> **Note for macOS Gatekeeper / Windows SmartScreen:** The installers are unsigned, so first-time opening may require an OS confirmation. Only open files downloaded from the official release page. The app keeps its songs and playlists in the user data folder, outside the installer.
 
 ## Native Desktop Features
 

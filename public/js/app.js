@@ -10,6 +10,7 @@ import {
 } from './lyrics.js';
 import { StageVisualizer } from './visualizer.js';
 import { YoutubeStagePlayer } from './youtube-player.js';
+import { reviewCollectionVideos } from './collection-review.js';
 import {
   escapeHtml,
   extractClientMp3Meta,
@@ -3074,21 +3075,24 @@ async function loadYoutubeCollection(append = false) {
 function renderYoutubeCollection() {
   const collection = state.youtubeCollection;
   if (!collection) return;
+  const reviewedVideos = reviewCollectionVideos(collection.videos);
+  const duplicateCount = reviewedVideos.filter((video) => video.duplicateType).length;
   const pageCount = Math.max(1, Math.ceil(collection.videos.length / collection.pageSize));
   state.youtubeCollectionPage = Math.max(1, Math.min(pageCount, state.youtubeCollectionPage));
   const start = (state.youtubeCollectionPage - 1) * collection.pageSize;
-  const pageVideos = collection.videos.slice(start, start + collection.pageSize);
+  const pageVideos = reviewedVideos.slice(start, start + collection.pageSize);
   const countLabel = collection.totalCount === null
     ? `At least ${collection.loadedCount} videos`
     : `${collection.totalCount} video${collection.totalCount === 1 ? '' : 's'} total`;
   el.ytCollectionPreview.innerHTML = `
     <div class="yt-collection-head">
       <div><strong>${escapeHtml(collection.title)}</strong><span>${collection.kind === 'channel' ? 'Channel' : 'Playlist'} · ${countLabel} · ${collection.loadedCount} loaded</span></div>
-      <div class="yt-collection-actions"><button type="button" class="btn btn-secondary btn-sm" data-collection-select="page">Select this page</button><button type="button" class="btn btn-secondary btn-sm" data-collection-select="all">Select all loaded</button><button type="button" class="btn btn-ghost btn-sm" data-collection-select="none">Clear</button></div>
+      <div class="yt-collection-actions"><button type="button" class="btn btn-secondary btn-sm" data-collection-select="page">Select this page</button><button type="button" class="btn btn-secondary btn-sm" data-collection-select="all">Select all loaded</button><button type="button" class="btn btn-secondary btn-sm" data-collection-select="remove-duplicates" ${duplicateCount ? '' : 'disabled'}>Remove duplicates</button><button type="button" class="btn btn-ghost btn-sm" data-collection-select="none">Clear</button></div>
     </div>
+    <p class="yt-duplicate-summary">${duplicateCount ? `${duplicateCount.toLocaleString()} possible duplicate${duplicateCount === 1 ? '' : 's'} found in the loaded videos. Remove duplicates from your selection before downloading, or keep a different version if you prefer.` : 'No duplicate songs found in the loaded videos.'}</p>
     <div class="yt-collection-videos">${pageVideos.length ? pageVideos.map((video) => `
-      <label class="yt-collection-video"><input type="checkbox" data-collection-id="${escapeHtml(video.id)}" ${state.youtubeSelectedIds.has(video.id) ? 'checked' : ''} />
-        <span>${escapeHtml(video.title)}</span><small>${video.duration ? formatTime(video.duration) : ''}</small></label>`).join('') : '<p class="tip-line">No videos on this page.</p>'}</div>
+      <label class="yt-collection-video${video.duplicateType ? ' is-possible-duplicate' : ''}"><input type="checkbox" data-collection-id="${escapeHtml(video.id)}" ${state.youtubeSelectedIds.has(video.id) ? 'checked' : ''} />
+        <span class="yt-video-title">${escapeHtml(video.title)}${video.duplicateType ? `<em class="yt-duplicate-badge">${escapeHtml({ saved: 'Already saved', queued: 'Already queued', library: 'In your library', collection: 'Repeat in this list' }[video.duplicateType] || 'Possible duplicate')}</em>` : ''}</span><small>${video.duration ? formatTime(video.duration) : ''}</small></label>`).join('') : '<p class="tip-line">No videos on this page.</p>'}</div>
     <div class="yt-collection-footer">
       <div class="yt-collection-actions"><button type="button" class="btn btn-secondary btn-sm" data-collection-page="${state.youtubeCollectionPage - 1}" ${state.youtubeCollectionPage <= 1 ? 'disabled' : ''}>Previous 50</button><span class="tip-line">Page ${state.youtubeCollectionPage} of ${pageCount}</span><button type="button" class="btn btn-secondary btn-sm" data-collection-page="${state.youtubeCollectionPage + 1}" ${state.youtubeCollectionPage >= pageCount ? 'disabled' : ''}>Next 50</button></div>
       ${collection.hasMore ? `<button type="button" class="btn btn-cyan btn-sm" data-collection-load-more="true">Load next 2,000 videos</button>` : ''}
@@ -4960,6 +4964,8 @@ el.ytCollectionPreview?.addEventListener('click', async (e) => {
     const collection = state.youtubeCollection;
     if (!collection) return;
     if (select.dataset.collectionSelect === 'none') state.youtubeSelectedIds.clear();
+    else if (select.dataset.collectionSelect === 'remove-duplicates') reviewCollectionVideos(collection.videos)
+      .filter((video) => video.duplicateType).forEach((video) => state.youtubeSelectedIds.delete(video.id));
     else if (select.dataset.collectionSelect === 'all') collection.videos.forEach((video) => state.youtubeSelectedIds.add(video.id));
     else collection.videos.slice((state.youtubeCollectionPage - 1) * collection.pageSize, state.youtubeCollectionPage * collection.pageSize)
       .forEach((video) => state.youtubeSelectedIds.add(video.id));
@@ -4988,6 +4994,7 @@ el.ytCollectionPreview?.addEventListener('click', async (e) => {
       }) });
       state.downloadBatches = [data.batch, ...state.downloadBatches.filter((item) => item.id !== data.batch.id)];
       group.forEach((video) => state.youtubeSelectedIds.delete(video.id));
+      group.forEach((video) => { video.existingMatch = { type: 'queued' }; });
       queued += group.length;
     }
     renderYoutubeBatches();
